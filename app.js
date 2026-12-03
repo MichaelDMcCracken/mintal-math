@@ -199,7 +199,7 @@
 
   // --- App State ---
   const state = {
-    mode: 'practice', // 'practice', 'daily', 'speedrun', 'test20'
+    mode: 'practice', // 'practice', 'fractions', 'daily', 'speedrun', 'test20'
     selectedOps: ['+', '-', '*', '/'],
     difficulty: 'medium', // 'easy', 'medium', 'hard', 'custom'
     customMin: 0,
@@ -207,11 +207,12 @@
     adaptiveEnabled: true,
     targetDrillWeakSpot: false,
     activeLeitnerFilter: null, // filter by box 1..5
+    reviewFractionKey: null,
 
     currentProblem: null,
     cardFlipped: false,
+    answerPending: false,
     problemStartTime: null,
-    timerInterval: null,
     isPaused: false,
     pausedElapsedMs: 0,
 
@@ -248,6 +249,9 @@
   };
 
   const sound = new SoundManager();
+
+  // Tracks which Leitner box's problem list is currently expanded in the analytics modal
+  let leitnerDetailBoxNum = null;
 
   // --- Local Storage Management ---
   function getTodayString() {
@@ -309,21 +313,18 @@
 
   // --- XP & Level Calculations ---
   function getRankDetails(leaves) {
-    if (leaves < 150) return { rank: 'Seedling', icon: '🌿', min: 0, max: 150 };
-    if (leaves < 450) return { rank: 'Scholar', icon: '🍃', min: 150, max: 450 };
-    if (leaves < 1000) return { rank: 'Prodigy', icon: '☘️', min: 450, max: 1000 };
-    if (leaves < 2500) return { rank: 'Master', icon: '🍵', min: 1000, max: 2500 };
-    return { rank: 'Monarch', icon: '👑', min: 2500, max: 5000 };
+    if (leaves < 150) return { rank: 'Seedling', min: 0, max: 150 };
+    if (leaves < 450) return { rank: 'Scholar', min: 150, max: 450 };
+    if (leaves < 1000) return { rank: 'Prodigy', min: 450, max: 1000 };
+    if (leaves < 2500) return { rank: 'Master', min: 1000, max: 2500 };
+    return { rank: 'Monarch', min: 2500, max: 5000 };
   }
 
-  function awardLeaves(amount, reason) {
+  function awardLeaves(amount) {
     const data = loadUserData();
     data.gamification.leaves = (data.gamification.leaves || 0) + amount;
     saveUserData(data);
     updateXPDisplay();
-    if (amount >= 15) {
-      showToast(`+${amount} 🌿 Mint Leaves! (${reason})`);
-    }
   }
 
   function updateXPDisplay() {
@@ -338,32 +339,21 @@
 
     // Daily Habit display in modal
     const dailyStatusEl = document.getElementById('daily-mint-status');
-    const setupDailyStatusEl = document.getElementById('setup-daily-status');
-    const startDailyBtnEl = document.getElementById('start-daily-btn');
     const dailyStreakEl = document.getElementById('daily-streak-display');
     const today = getTodayString();
 
     const isDoneToday = data.gamification.lastDailyDate === today;
     if (dailyStatusEl) {
       if (isDoneToday) {
-        dailyStatusEl.textContent = '✅ Completed today! Come back tomorrow to keep your streak.';
+        dailyStatusEl.textContent = 'Completed today. Come back tomorrow to keep your streak.';
         dailyStatusEl.style.color = 'var(--mint-600)';
       } else {
-        dailyStatusEl.textContent = 'Not completed today yet! Tap "Daily Mint" to practice.';
+        dailyStatusEl.textContent = 'Not completed today yet!';
         dailyStatusEl.style.color = 'var(--text-muted)';
       }
     }
-    if (setupDailyStatusEl) {
-      if (isDoneToday) {
-        setupDailyStatusEl.innerHTML = `✅ <strong>Completed today!</strong> Streak: ${data.gamification.dailyStreak || 1} Days`;
-        if (startDailyBtnEl) startDailyBtnEl.textContent = 'Practice Again';
-      } else {
-        setupDailyStatusEl.textContent = '15 fresh daily questions • Earn +50 🌿 Mint Leaves';
-        if (startDailyBtnEl) startDailyBtnEl.textContent = "Play Today's Mint";
-      }
-    }
     if (dailyStreakEl) {
-      dailyStreakEl.textContent = `🔥 ${data.gamification.dailyStreak || 0} Day Streak`;
+      dailyStreakEl.textContent = `${data.gamification.dailyStreak || 0} day streak`;
     }
   }
 
@@ -373,28 +363,31 @@
     setupView: document.getElementById('setup-view'),
     practiceView: document.getElementById('practice-view'),
     startSessionBtn: document.getElementById('start-session-btn'),
+    sessionSetupDialog: document.getElementById('session-setup-dialog'),
+    confirmSessionBtn: document.getElementById('confirm-session-btn'),
+    closeSessionDialogBtn: document.getElementById('close-session-dialog-btn'),
+    cancelSessionDialogBtn: document.getElementById('cancel-session-dialog-btn'),
     startDailyBtn: document.getElementById('start-daily-btn'),
-    setupWeakspotsBtn: document.getElementById('setup-weakspots-btn'),
-    setupMasteryBtn: document.getElementById('setup-mastery-btn'),
     exitPracticeBtn: document.getElementById('exit-practice-btn'),
     practiceStreak: document.getElementById('practice-streak'),
     practiceModeTag: document.getElementById('practice-mode-tag'),
     practicePauseBtn: document.getElementById('practice-pause-btn'),
-    practicePauseIcon: document.getElementById('practice-pause-icon'),
 
     // Header
-    pauseBtn: document.getElementById('pause-btn'),
-    pauseIcon: document.getElementById('pause-icon'),
     soundBtn: document.getElementById('sound-btn'),
     soundIcon: document.getElementById('sound-icon'),
     themeBtn: document.getElementById('theme-btn'),
     themeIcon: document.getElementById('theme-icon'),
+    headerSettings: document.querySelector('.header-settings'),
     analyticsBtn: document.getElementById('analytics-btn'),
     installBtn: document.getElementById('install-btn'),
     leavesBadge: document.getElementById('leaves-badge'),
 
     // Toggles & Inputs
     adaptiveToggle: document.getElementById('adaptive-toggle'),
+    arithmeticOptions: document.getElementById('arithmetic-options'),
+    actionSection: document.querySelector('.action-section'),
+    comparisonChoices: document.getElementById('comparison-choices'),
     answerInput: document.getElementById('answer-input'),
     answerForm: document.getElementById('answer-form'),
     customRangeBox: document.getElementById('custom-range-box'),
@@ -424,8 +417,6 @@
     num2: document.getElementById('num2'),
     opSymbol: document.getElementById('op-symbol'),
     placeholderVal: document.getElementById('placeholder-val'),
-    timerIndicator: document.getElementById('timer-indicator'),
-    cardPauseBtn: document.getElementById('card-pause-btn'),
     pauseOverlay: document.getElementById('pause-overlay'),
     resumeBtn: document.getElementById('resume-btn'),
     cardFeedback: document.getElementById('card-feedback'),
@@ -452,6 +443,7 @@
     mOverallAccuracy: document.getElementById('m-overall-accuracy'),
     mBestStreak: document.getElementById('m-best-streak'),
     leitnerShelf: document.getElementById('leitner-shelf'),
+    leitnerBoxDetail: document.getElementById('leitner-box-detail'),
     weaknessList: document.getElementById('weakness-list'),
     strengthList: document.getElementById('strength-list'),
     heatmapGrid: document.getElementById('heatmap-grid'),
@@ -715,6 +707,22 @@
   }
 
   function recreateProblemFromKey(key, box) {
+    const fractionMatch = key.match(/^frac:(\d+)-(\d+)-(\d+)\|(\d+)-(\d+)-(\d+)$/);
+    if (fractionMatch) {
+      const [, lw, ln, ld, rw, rn, rd] = fractionMatch.map(Number);
+      const left = { whole: lw, numerator: ln, denominator: ld };
+      const right = { whole: rw, numerator: rn, denominator: rd };
+      if ([left, right].every((part) =>
+        part.whole <= 2 && [2, 3, 4, 5, 6, 8].includes(part.denominator)
+        && part.numerator > 0
+        && (part.numerator < part.denominator ||
+          (part.whole === 0 && part.numerator > part.denominator && part.numerator < part.denominator * 2))
+      )) {
+        return createFractionComparison(left, right, box);
+      }
+      return null;
+    }
+
     const basicMatch = key.match(/^(add|sub|mul|div):(\d+)(?:\+|x|-|\/)(\d+)$/);
     if (basicMatch) {
       const [, prefix, first, second] = basicMatch;
@@ -802,13 +810,74 @@
     return null;
   }
 
+  function createFractionComparison(left, right, box = 1) {
+    const leftNumerator = left.whole * left.denominator + left.numerator;
+    const rightNumerator = right.whole * right.denominator + right.numerator;
+    const leftCross = leftNumerator * right.denominator;
+    const rightCross = rightNumerator * left.denominator;
+    const answer = leftCross < rightCross ? '<' : leftCross > rightCross ? '>' : '=';
+    const format = (part) => `${part.whole ? `${part.whole} ` : ''}${part.numerator}/${part.denominator}`;
+    const leftText = format(left);
+    const rightText = format(right);
+    return {
+      type: 'fraction-comparison',
+      left,
+      right,
+      answer,
+      displayText: `${leftText} ? ${rightText}`,
+      badge: 'Compare fractions',
+      key: `frac:${left.whole}-${left.numerator}-${left.denominator}|${right.whole}-${right.numerator}-${right.denominator}`,
+      box,
+      tip: `${left.whole || right.whole ? 'First turn mixed numbers into improper fractions. ' : ''}Compare ${leftNumerator} × ${right.denominator} = ${leftCross} and ${rightNumerator} × ${left.denominator} = ${rightCross}.`
+    };
+  }
+
+  function generateFractionComparison(rng = Math.random) {
+    const parts = [];
+    for (const whole of [0, 1, 2]) {
+      for (const denominator of [2, 3, 4, 5, 6, 8]) {
+        for (let numerator = 1; numerator < denominator; numerator++) {
+          parts.push({ whole, numerator, denominator });
+          if (whole === 0) {
+            parts.push({ whole, numerator: numerator + denominator, denominator });
+          }
+        }
+      }
+    }
+    const target = ['<', '=', '>'][Math.floor(rng() * 3)];
+    const pairs = [];
+    for (const left of parts) {
+      for (const right of parts) {
+        if (left.whole === right.whole && left.numerator === right.numerator && left.denominator === right.denominator) continue;
+        const leftCross = (left.whole * left.denominator + left.numerator) * right.denominator;
+        const rightCross = (right.whole * right.denominator + right.numerator) * left.denominator;
+        const relation = leftCross < rightCross ? '<' : leftCross > rightCross ? '>' : '=';
+        if (relation === target) pairs.push([left, right]);
+      }
+    }
+    const [left, right] = pairs[Math.floor(rng() * pairs.length)];
+    const problem = createFractionComparison(left, right);
+    problem.box = getProblemLeitnerBox(problem.key);
+    return problem;
+  }
+
   // --- Main Problem Generator ---
   function generateProblem() {
+    if (state.reviewFractionKey) {
+      const key = state.reviewFractionKey;
+      state.reviewFractionKey = null;
+      const problem = recreateProblemFromKey(key, getProblemLeitnerBox(key));
+      if (problem) {
+        elements.adaptiveBannerText.textContent = 'Let’s practice this comparison again.';
+        return problem;
+      }
+    }
+
     // If in Daily Mint mode, serve deterministic daily question
     if (state.mode === 'daily' && state.daily.active) {
       if (state.daily.currentIndex < state.daily.questions.length) {
         const q = state.daily.questions[state.daily.currentIndex];
-        elements.adaptiveBannerText.innerHTML = `📅 <strong>Daily Mint:</strong> Question ${state.daily.currentIndex + 1} of ${state.daily.questions.length}`;
+        elements.adaptiveBannerText.innerHTML = `<strong>Daily Mint:</strong> Question ${state.daily.currentIndex + 1} of ${state.daily.questions.length}`;
         return q;
       }
     }
@@ -823,7 +892,7 @@
       );
       if (boxKeys.length > 0) {
         const chosenKey = boxKeys[Math.floor(Math.random() * boxKeys.length)];
-        elements.adaptiveBannerText.innerHTML = `📦 <strong>Reviewing Box ${state.activeLeitnerFilter}:</strong> Target practice`;
+        elements.adaptiveBannerText.innerHTML = `<strong>Reviewing Box ${state.activeLeitnerFilter}:</strong> Target practice`;
         return recreateProblemFromKey(
           chosenKey,
           state.activeLeitnerFilter
@@ -832,7 +901,9 @@
     }
 
     // Adaptive weak spot targeting
-    const weakSpots = getStrugglingProblems();
+    const weakSpots = getStrugglingProblems().filter((spot) =>
+      state.mode === 'fractions' ? spot.key.startsWith('frac:') : !spot.key.startsWith('frac:')
+    );
     const shouldTargetWeakSpot =
       state.adaptiveEnabled &&
       weakSpots.length > 0 &&
@@ -841,6 +912,14 @@
     if (shouldTargetWeakSpot) {
       const pickIdx = Math.floor(Math.pow(Math.random(), 1.5) * weakSpots.length);
       const chosen = weakSpots[pickIdx];
+
+      if (state.mode === 'fractions') {
+        const problem = recreateProblemFromKey(chosen.key, chosen.box || 1);
+        if (problem) {
+          elements.adaptiveBannerText.textContent = 'Let’s practice a comparison that was tricky before.';
+          return problem;
+        }
+      }
 
       // Parse standard arithmetic keys
       const [prefix, body] = chosen.key.split(':');
@@ -880,6 +959,11 @@
       }
     }
 
+    if (state.mode === 'fractions') {
+      elements.adaptiveBannerText.textContent = 'Choose the sign that makes the comparison true.';
+      return generateFractionComparison();
+    }
+
     // Standard Generation from Selected Operations
     const availableOps = state.selectedOps.length > 0 ? state.selectedOps : ['+'];
     const chosenOp = availableOps[Math.floor(Math.random() * availableOps.length)];
@@ -901,8 +985,13 @@
       let num1, num2, answer, opSymbol, badge;
 
       if (chosenOp === '+') {
-        num1 = randomInt(range.min, range.max);
-        num2 = randomInt(range.min, range.max);
+        if (state.difficulty === 'medium' || state.difficulty === 'hard') {
+          num1 = randomInt(10, 99);
+          num2 = randomInt(range.min, Math.min(range.max, 15, num1 - 1));
+        } else {
+          num1 = randomInt(range.min, range.max);
+          num2 = randomInt(range.min, range.max);
+        }
         answer = num1 + num2;
         opSymbol = '+';
         badge = 'Addition';
@@ -967,6 +1056,7 @@
     if (elements.practiceModeTag) {
       const modeTitles = {
         practice: 'Practice',
+        fractions: 'Compare fractions',
         daily: 'Daily Mint',
         speedrun: '60s Sprint',
         test20: 'Target 20'
@@ -980,14 +1070,17 @@
 
     window.scrollTo({ top: 0, behavior: 'smooth' });
     setTimeout(() => {
-      if (elements.answerInput) elements.answerInput.focus();
+      if (state.currentProblem.type === 'fraction-comparison') {
+        elements.comparisonChoices.querySelector('button').focus();
+      } else {
+        elements.answerInput.focus();
+      }
     }, 120);
   }
 
   function goToSetupView() {
     // Stop all active timers
     clearInterval(state.speedrun.timer);
-    clearInterval(state.timerInterval);
     state.speedrun.active = false;
     state.daily.active = false;
     state.test20.active = false;
@@ -995,6 +1088,8 @@
     if (elements.speedrunBanner) elements.speedrunBanner.classList.add('hidden');
     if (elements.pauseOverlay) elements.pauseOverlay.style.display = 'none';
     state.isPaused = false;
+    elements.answerInput.disabled = false;
+    updatePauseControls();
 
     if (elements.practiceView) elements.practiceView.style.display = 'none';
     if (elements.setupView) elements.setupView.style.display = 'flex';
@@ -1002,6 +1097,16 @@
     updateStatusBar();
     updateXPDisplay();
     window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  function updatePauseControls() {
+    const label = state.isPaused ? 'Resume practice' : 'Pause practice';
+    elements.practicePauseBtn.classList.toggle('is-paused', state.isPaused);
+    elements.practicePauseBtn.setAttribute('aria-label', label);
+    elements.practicePauseBtn.title = `${label} (P)`;
+    if (elements.speedrunPauseBtn) {
+      elements.speedrunPauseBtn.textContent = state.isPaused ? 'Resume' : 'Pause';
+    }
   }
 
   // --- Pause & Resume Timer ---
@@ -1012,45 +1117,41 @@
       if (state.problemStartTime) {
         state.pausedElapsedMs = Date.now() - state.problemStartTime;
       }
-      clearInterval(state.timerInterval);
-
       if (state.mode === 'speedrun' && state.speedrun.active) {
         clearInterval(state.speedrun.timer);
       }
 
       if (elements.pauseOverlay) elements.pauseOverlay.style.display = 'flex';
-      if (elements.pauseIcon) elements.pauseIcon.textContent = '▶️';
-      if (elements.practicePauseIcon) elements.practicePauseIcon.textContent = '▶️';
-      if (elements.cardPauseBtn) elements.cardPauseBtn.textContent = '▶️';
-      if (elements.speedrunPauseBtn) elements.speedrunPauseBtn.textContent = '▶️ Resume';
+      updatePauseControls();
 
       elements.answerInput.disabled = true;
-      showToast('Timer paused (P)');
+      showToast('Practice paused (P)');
     } else {
       if (state.problemStartTime) {
         state.problemStartTime = Date.now() - state.pausedElapsedMs;
       }
-      startLiveTimer();
-
       if (state.mode === 'speedrun' && state.speedrun.active) {
         startSpeedrunCountdown();
       }
 
       if (elements.pauseOverlay) elements.pauseOverlay.style.display = 'none';
-      if (elements.pauseIcon) elements.pauseIcon.textContent = '⏸️';
-      if (elements.practicePauseIcon) elements.practicePauseIcon.textContent = '⏸️';
-      if (elements.cardPauseBtn) elements.cardPauseBtn.textContent = '⏸️';
-      if (elements.speedrunPauseBtn) elements.speedrunPauseBtn.textContent = '⏸️ Pause';
+      updatePauseControls();
 
       elements.answerInput.disabled = false;
-      elements.answerInput.focus();
-      showToast('Timer resumed');
+      if (state.currentProblem.type === 'fraction-comparison') {
+        const choice = elements.comparisonChoices.querySelector('button:not(:disabled)');
+        if (choice && !elements.comparisonChoices.hidden) choice.focus();
+      } else {
+        elements.answerInput.focus();
+      }
+      showToast('Practice resumed');
     }
   }
 
   // --- Display Problem on Flashcard ---
   function showNextProblem() {
     state.cardFlipped = false;
+    state.answerPending = false;
     elements.flashcard.classList.remove('flipped');
     elements.cardFeedback.textContent = '';
     elements.cardFeedback.className = 'card-feedback';
@@ -1058,18 +1159,30 @@
     if (state.isPaused) {
       state.isPaused = false;
       if (elements.pauseOverlay) elements.pauseOverlay.style.display = 'none';
-      if (elements.pauseIcon) elements.pauseIcon.textContent = '⏸️';
-      if (elements.cardPauseBtn) elements.cardPauseBtn.textContent = '⏸️';
-      if (elements.speedrunPauseBtn) elements.speedrunPauseBtn.textContent = '⏸️ Pause';
+      updatePauseControls();
       elements.answerInput.disabled = false;
     }
     state.pausedElapsedMs = 0;
 
     state.currentProblem = generateProblem();
     state.problemStartTime = Date.now();
+    const isComparison = state.currentProblem.type === 'fraction-comparison';
+    elements.actionSection.classList.toggle('comparison-mode', isComparison);
+    elements.problemText.classList.toggle('fraction-comparison', isComparison);
+    elements.comparisonChoices.hidden = false;
+    elements.comparisonChoices.querySelectorAll('button').forEach((button) => {
+      button.disabled = false;
+    });
+    elements.skipBtn.querySelector('span').textContent = 'Skip';
 
     // Render Math Problem text
-    if (state.currentProblem.displayText) {
+    if (isComparison) {
+      const renderFraction = (part) => {
+        const label = `${part.whole ? `${part.whole} and ` : ''}${part.numerator} over ${part.denominator}`;
+        return `<span class="fraction-value" role="img" aria-label="${label}">${part.whole || ''}<span class="fraction-parts" aria-hidden="true"><span>${part.numerator}</span><span>${part.denominator}</span></span></span>`;
+      };
+      elements.problemText.innerHTML = `${renderFraction(state.currentProblem.left)} <span class="math-placeholder" id="placeholder-val">?</span> ${renderFraction(state.currentProblem.right)}`;
+    } else if (state.currentProblem.displayText) {
       elements.problemText.innerHTML = state.currentProblem.displayText.replace(
         '?',
         `<span class="math-placeholder" id="placeholder-val">?</span>`
@@ -1085,45 +1198,54 @@
     // Badges & Solution
     elements.cardBadge.textContent = state.currentProblem.badge;
     const boxNum = state.currentProblem.box || 1;
-    elements.leitnerBadge.textContent = `📦 Box ${boxNum}`;
-    elements.solutionAnswer.textContent = state.currentProblem.answer;
+    elements.leitnerBadge.textContent = `Box ${boxNum}`;
+    elements.solutionAnswer.textContent = isComparison
+      ? state.currentProblem.displayText.replace('?', state.currentProblem.answer)
+      : state.currentProblem.answer;
     elements.solutionTip.innerHTML = `<strong>Mental Tip:</strong> ${state.currentProblem.tip}`;
 
     elements.answerInput.value = '';
-    elements.answerInput.focus();
-
-    startLiveTimer();
-  }
-
-  function startLiveTimer() {
-    clearInterval(state.timerInterval);
-    elements.timerIndicator.textContent = '⏱️ 0.0s';
-
-    state.timerInterval = setInterval(() => {
-      if (!state.problemStartTime) return;
-      const elapsed = ((Date.now() - state.problemStartTime) / 1000).toFixed(1);
-      elements.timerIndicator.textContent = `⏱️ ${elapsed}s`;
-    }, 100);
+    if (isComparison && elements.practiceView.style.display !== 'none') {
+      elements.comparisonChoices.querySelector('button').focus({ preventScroll: true });
+    } else if (!isComparison) {
+      elements.answerInput.focus();
+    }
   }
 
   // --- Answer Checking & Storage ---
-  function checkAnswer() {
+  function checkAnswer(comparisonAnswer) {
     if (state.isPaused) {
       togglePause();
       return;
     }
 
-    const rawVal = elements.answerInput.value.trim();
-    if (rawVal === '') {
-      elements.answerInput.focus();
-      return;
+    const isComparison = state.currentProblem.type === 'fraction-comparison';
+    let userAnswer;
+    if (isComparison) {
+      if (state.answerPending || !['<', '=', '>'].includes(comparisonAnswer)) return;
+      userAnswer = comparisonAnswer;
+      state.answerPending = true;
+      elements.comparisonChoices.querySelectorAll('button').forEach((button) => {
+        button.disabled = true;
+      });
+      elements.skipBtn.querySelector('span').textContent = 'Next';
+    } else {
+      const rawVal = elements.answerInput.value.trim();
+      if (rawVal === '') {
+        elements.answerInput.focus();
+        return;
+      }
+      if (!/^-?\d+$/.test(rawVal)) {
+        showToast('Enter a whole number');
+        elements.answerInput.focus();
+        return;
+      }
+      userAnswer = parseInt(rawVal, 10);
     }
 
-    const userAnswer = parseInt(rawVal, 10);
     const latencyMs = Date.now() - state.problemStartTime;
     const isCorrect = userAnswer === state.currentProblem.answer;
-
-    clearInterval(state.timerInterval);
+    const submittedProblem = state.currentProblem;
 
     // Save in storage with Leitner box progression
     recordProblemAttempt(state.currentProblem.key, isCorrect, latencyMs);
@@ -1145,13 +1267,13 @@
       let leavesGained = 10;
       if (latencyMs < 2000) leavesGained += 5; // Fast answer bonus
       if (state.session.streak > 0 && state.session.streak % 5 === 0) leavesGained += 15; // Streak milestone bonus
-      awardLeaves(leavesGained, latencyMs < 2000 ? 'Speed bonus!' : 'Streak milestone!');
+      awardLeaves(leavesGained);
 
       if (ph) {
         ph.textContent = userAnswer;
         ph.style.color = 'var(--accent-correct)';
       }
-      elements.cardFeedback.textContent = `✨ Correct! (${(latencyMs / 1000).toFixed(1)}s)`;
+      elements.cardFeedback.textContent = 'Correct!';
       elements.cardFeedback.className = 'card-feedback correct';
 
       // Mode handlers
@@ -1167,11 +1289,12 @@
       }
 
       setTimeout(() => {
+        if (state.currentProblem !== submittedProblem || elements.practiceView.style.display === 'none' || state.isPaused) return;
         const challengeStillActive =
           state.mode === 'speedrun' ||
           (state.mode === 'daily' && state.daily.active) ||
           (state.mode === 'test20' && state.test20.active);
-        if (state.mode === 'practice' || challengeStillActive) {
+        if (state.mode === 'practice' || state.mode === 'fractions' || challengeStillActive) {
           showNextProblem();
         }
       }, 550);
@@ -1187,7 +1310,9 @@
       elements.cardFeedback.className = 'card-feedback wrong';
 
       setTimeout(() => {
-        flipCard(true);
+        if (state.currentProblem === submittedProblem && elements.practiceView.style.display !== 'none') {
+          flipCard(true);
+        }
       }, 400);
 
       if (state.mode === 'test20' && state.test20.active) {
@@ -1266,6 +1391,9 @@
     } else {
       elements.flashcard.classList.remove('flipped');
     }
+    if (state.currentProblem.type === 'fraction-comparison') {
+      elements.comparisonChoices.hidden = state.cardFlipped;
+    }
   }
 
   // --- Ghost Race & Speedrun (#2 Gamification) ---
@@ -1288,11 +1416,11 @@
         if (state.speedrun.score > curPB) {
           data.gamification.bestSpeedrunScore = state.speedrun.score;
           saveUserData(data);
-          awardLeaves(100, 'New Personal Record!');
-          alert(`🏆 NEW RECORD! You solved ${state.speedrun.score} problems and beat your ghost! (+100 Mint Leaves!)`);
+          awardLeaves(100);
+          alert(`New record! You solved ${state.speedrun.score} problems and beat your best!`);
         } else {
-          awardLeaves(25, 'Sprint completed');
-          alert(`⏱️ Sprint Finished! You solved ${state.speedrun.score} problems in 60s! Ghost record: ${curPB}`);
+          awardLeaves(25);
+          alert(`Sprint finished! You solved ${state.speedrun.score} problems in 60 seconds. Best score: ${curPB}`);
         }
       }
     }, 1000);
@@ -1308,7 +1436,7 @@
     state.speedrun.ghostTargetScore = pb;
 
     elements.speedrunBanner.classList.remove('hidden');
-    elements.speedrunTitle.textContent = '⏳ 60s Sprint';
+    elements.speedrunTitle.textContent = '60s Sprint';
     elements.speedrunVal.textContent = '60s';
     elements.ghostTrack = document.getElementById('ghost-track');
     if (elements.ghostTrack) elements.ghostTrack.style.display = 'flex';
@@ -1426,7 +1554,7 @@
     state.daily.dateStr = today;
 
     elements.speedrunBanner.classList.remove('hidden');
-    elements.speedrunTitle.textContent = '📅 Daily Mint Progress:';
+    elements.speedrunTitle.textContent = 'Daily Mint progress';
     elements.speedrunVal.textContent = `1 / 15`;
     const ghostTrack = document.getElementById('ghost-track');
     if (ghostTrack) ghostTrack.style.display = 'none';
@@ -1450,13 +1578,13 @@
         data.gamification.dailyStreak = (data.gamification.dailyStreak || 0) + 1;
         data.gamification.lastDailyDate = today;
         saveUserData(data);
-        awardLeaves(50, 'Daily Mint Complete!');
+        awardLeaves(50);
       }
 
       updateXPDisplay();
 
       const score = state.daily.correct;
-      alert(`🌿 Daily Mint Finished!\nScore: ${score} / 15\nStreak: ${data.gamification.dailyStreak} Days in a row! 🏆\nBonus: +50 Mint Leaves!`);
+      alert(`Daily Mint finished!\nScore: ${score} / 15\nStreak: ${data.gamification.dailyStreak} days`);
       goToSetupView();
     } else {
       elements.speedrunVal.textContent = `${state.daily.currentIndex + 1} / 15`;
@@ -1469,7 +1597,7 @@
     state.test20.currentIndex = 0;
     state.test20.correct = 0;
     elements.speedrunBanner.classList.remove('hidden');
-    elements.speedrunTitle.textContent = '📝 Target 20 Progress:';
+    elements.speedrunTitle.textContent = '20-question test';
     elements.speedrunVal.textContent = `1 / 20`;
     const ghostTrack = document.getElementById('ghost-track');
     if (ghostTrack) ghostTrack.style.display = 'none';
@@ -1483,8 +1611,8 @@
       elements.speedrunBanner.classList.add('hidden');
       state.test20.active = false;
       const scorePct = Math.round((state.test20.correct / state.test20.total) * 100);
-      awardLeaves(30, 'Test completed');
-      alert(`🏁 Test Complete!\nScore: ${state.test20.correct} / 20 (${scorePct}%)\n${scorePct >= 90 ? '🌟 Outstanding Master!' : scorePct >= 75 ? '👏 Great job!' : '💪 Keep practicing your weak spots!'}`);
+      awardLeaves(30);
+      alert(`Test complete!\nScore: ${state.test20.correct} / 20 (${scorePct}%)\n${scorePct >= 90 ? 'Outstanding mastery!' : scorePct >= 75 ? 'Great job!' : 'Keep practicing your weak spots!'}`);
       goToSetupView();
     } else {
       elements.speedrunVal.textContent = `${state.test20.currentIndex + 1} / 20`;
@@ -1500,9 +1628,54 @@
     } else if (state.mode === 'test20') {
       startTest20();
     } else {
-      goToPracticeView('practice');
+      if (state.mode === 'fractions') {
+        state.activeLeitnerFilter = null;
+        state.targetDrillWeakSpot = false;
+      }
+      goToPracticeView(state.mode);
       showNextProblem();
     }
+  }
+
+  function selectSessionMode(mode) {
+    state.mode = mode;
+    elements.arithmeticOptions.hidden = mode === 'fractions';
+    document.querySelectorAll('.mode-btn').forEach((btn) => {
+      const selected = btn.dataset.mode === mode;
+      btn.classList.toggle('active', selected);
+      btn.setAttribute('aria-selected', String(selected));
+    });
+    updateStartSessionBtnLabel();
+  }
+
+  function openSessionSetupDialog() {
+    if (state.mode === 'daily') {
+      selectSessionMode('practice');
+    } else {
+      updateStartSessionBtnLabel();
+    }
+
+    if (!elements.sessionSetupDialog.open) {
+      elements.sessionSetupDialog.showModal();
+    }
+  }
+
+  function closeSessionSetupDialog() {
+    if (elements.sessionSetupDialog.open) {
+      elements.sessionSetupDialog.close();
+    }
+  }
+
+  function updateStartSessionBtnLabel() {
+    if (!elements.confirmSessionBtn) return;
+    const labels = {
+      practice: 'Start practicing',
+      fractions: 'Start comparing',
+      daily: 'Start Daily Mint',
+      speedrun: 'Start 60-second sprint',
+      test20: 'Start 20-question test'
+    };
+    elements.confirmSessionBtn.textContent = labels[state.mode] || labels.practice;
   }
 
   // --- Analytics & Leitner Box Drawer Renderer ---
@@ -1535,7 +1708,7 @@
 
         item.innerHTML = `
           <div>
-            <span class="weakness-badge">${spot.key.replace(':', ' ')}</span>
+            <span class="weakness-badge">${formatProblemKey(spot.key)}</span>
             <span style="font-size:0.75rem; color:var(--text-muted); margin-left:8px;">(${spot.attempts} tries)</span>
           </div>
           <div style="display:flex; align-items:center; gap:0.5rem;">
@@ -1546,6 +1719,15 @@
 
         item.querySelector('.practice-weak-btn').addEventListener('click', () => {
           elements.analyticsModal.classList.remove('open');
+          if (spot.key.startsWith('frac:')) {
+            goToSetupView();
+            selectSessionMode('fractions');
+            state.activeLeitnerFilter = null;
+            state.reviewFractionKey = spot.key;
+            goToPracticeView('fractions');
+            showNextProblem();
+            return;
+          }
           state.targetDrillWeakSpot = true;
           showNextProblem();
         });
@@ -1572,12 +1754,20 @@
         item.className = 'weakness-item';
         item.innerHTML = `
           <div>
-            <span class="weakness-badge" style="color:var(--mint-600);">${m.key.replace(':', ' ')}</span>
+            <span class="weakness-badge" style="color:var(--mint-600);">${formatProblemKey(m.key)}</span>
           </div>
-          <span style="font-size:0.8rem; font-weight:700; color:var(--mint-600);">🌟 Mastered (${m.correct} hits)</span>
+          <span style="font-size:0.8rem; font-weight:700; color:var(--mint-600);">Mastered (${m.correct} correct)</span>
         `;
         elements.strengthList.appendChild(item);
       });
+    }
+
+    function formatProblemKey(key) {
+      if (key.startsWith('frac:')) {
+        const problem = recreateProblemFromKey(key, 1);
+        if (problem) return problem.displayText;
+      }
+      return key.replace(':', ' ');
     }
 
     // Times Table Heatmap Matrix
@@ -1599,12 +1789,12 @@
       { num: 2, title: 'Box 2', tag: 'Every 2-3 Days' },
       { num: 3, title: 'Box 3', tag: 'Weekly' },
       { num: 4, title: 'Box 4', tag: 'Bi-Weekly' },
-      { num: 5, title: 'Box 5', tag: 'Mastered 🎓' }
+      { num: 5, title: 'Box 5', tag: 'Mastered' }
     ];
 
     labels.forEach((b) => {
       const card = document.createElement('div');
-      card.className = `leitner-box-card ${state.activeLeitnerFilter === b.num ? 'active-filter' : ''}`;
+      card.className = `leitner-box-card ${leitnerDetailBoxNum === b.num ? 'active-filter' : ''}`;
       card.innerHTML = `
         <div class="leitner-box-title">${b.title}</div>
         <div class="leitner-box-count">${boxCounts[b.num]}</div>
@@ -1615,14 +1805,75 @@
           showToast(`No problems currently in ${b.title}!`);
           return;
         }
-        state.activeLeitnerFilter = state.activeLeitnerFilter === b.num ? null : b.num;
-        elements.analyticsModal.classList.remove('open');
-        showToast(state.activeLeitnerFilter ? `Filtering practice to Box ${b.num}` : 'Cleared box filter');
-        showNextProblem();
+        leitnerDetailBoxNum = leitnerDetailBoxNum === b.num ? null : b.num;
+        renderLeitnerShelf(data);
       });
       elements.leitnerShelf.appendChild(card);
     });
+
+    renderLeitnerBoxDetail(data, labels);
   }
+
+  // Shows the individual problems currently sitting in the selected Leitner box
+  function renderLeitnerBoxDetail(data, labels) {
+    if (!elements.leitnerBoxDetail) return;
+
+    if (!leitnerDetailBoxNum) {
+      elements.leitnerBoxDetail.classList.add('hidden');
+      elements.leitnerBoxDetail.innerHTML = '';
+      return;
+    }
+
+    const boxLabel = labels.find((l) => l.num === leitnerDetailBoxNum) || { title: `Box ${leitnerDetailBoxNum}` };
+    const problemsInBox = Object.entries(data.problems)
+      .filter(([, rec]) => (rec.box || 1) === leitnerDetailBoxNum)
+      .map(([key, rec]) => ({ key, ...rec }))
+      .sort((a, b) => (b.lastSeen || 0) - (a.lastSeen || 0));
+
+    elements.leitnerBoxDetail.classList.remove('hidden');
+    elements.leitnerBoxDetail.innerHTML = `
+      <div class="section-subtitle">
+        <span>${boxLabel.title} — ${problemsInBox.length} Problem${problemsInBox.length === 1 ? '' : 's'}</span>
+        <button id="close-leitner-detail-btn" class="practice-weak-btn" style="background:none; border:none; text-decoration:underline; font-size:0.75rem; cursor:pointer;">Close</button>
+      </div>
+      <div id="leitner-box-detail-list" class="weakness-list"></div>
+      <button id="practice-box-btn" class="btn-primary" style="width:100%; margin-top:0.65rem; justify-content:center;">Practice this box</button>
+    `;
+
+    const listEl = elements.leitnerBoxDetail.querySelector('#leitner-box-detail-list');
+    if (problemsInBox.length === 0) {
+      listEl.innerHTML = `<div class="leitner-box-detail-empty">No problems in this box.</div>`;
+    } else {
+      problemsInBox.forEach((p) => {
+        const accPct = p.attempts > 0 ? Math.round(((p.attempts - p.wrong) / p.attempts) * 100) : 0;
+        const item = document.createElement('div');
+        item.className = 'weakness-item';
+        item.innerHTML = `
+          <div>
+            <span class="weakness-badge">${formatProblemKey(p.key)}</span>
+            <span style="font-size:0.75rem; color:var(--text-muted); margin-left:8px;">(${p.attempts} tries)</span>
+          </div>
+          <span class="weakness-rate">${accPct}% acc</span>
+        `;
+        listEl.appendChild(item);
+      });
+    }
+
+    elements.leitnerBoxDetail.querySelector('#close-leitner-detail-btn').addEventListener('click', () => {
+      leitnerDetailBoxNum = null;
+      renderLeitnerShelf(data);
+    });
+
+    elements.leitnerBoxDetail.querySelector('#practice-box-btn').addEventListener('click', () => {
+      state.activeLeitnerFilter = leitnerDetailBoxNum;
+      state.targetDrillWeakSpot = false;
+      elements.analyticsModal.classList.remove('open');
+      showToast(`Filtering practice to Box ${leitnerDetailBoxNum}`);
+      goToPracticeView('practice');
+      showNextProblem();
+    });
+  }
+
 
   function renderHeatmap(data) {
     elements.heatmapGrid.innerHTML = '';
@@ -1667,13 +1918,13 @@
           state.currentProblem.tip = generateMentalMathTip(state.currentProblem);
           elements.problemText.innerHTML = `${r} × ${c} = <span class="math-placeholder" id="placeholder-val">?</span>`;
           elements.cardBadge.textContent = 'Matrix Practice';
-          elements.leitnerBadge.textContent = `📦 Box ${state.currentProblem.box}`;
+          elements.leitnerBadge.textContent = `Box ${state.currentProblem.box}`;
           elements.solutionAnswer.textContent = r * c;
           elements.solutionTip.innerHTML = `<strong>Mental Tip:</strong> ${state.currentProblem.tip}`;
           elements.cardFeedback.textContent = '';
           elements.answerInput.value = '';
           elements.answerInput.focus();
-          startLiveTimer();
+          state.problemStartTime = Date.now();
         });
 
         elements.heatmapGrid.appendChild(cell);
@@ -1684,7 +1935,7 @@
   // --- Theme & Sound Toggles ---
   function applyTheme(theme) {
     document.documentElement.setAttribute('data-theme', theme);
-    elements.themeIcon.textContent = theme === 'dark' ? '☀️' : '🌙';
+    elements.themeIcon.textContent = theme === 'dark' ? 'Dark' : 'Light';
   }
 
   function toggleTheme() {
@@ -1698,7 +1949,7 @@
 
   function toggleSound() {
     sound.enabled = !sound.enabled;
-    elements.soundIcon.textContent = sound.enabled ? '🔊' : '🔇';
+    elements.soundIcon.textContent = sound.enabled ? 'On' : 'Off';
     showToast(sound.enabled ? 'Sound enabled' : 'Sound muted');
   }
 
@@ -1725,7 +1976,7 @@
         deferredPrompt.prompt();
         const { outcome } = await deferredPrompt.userChoice;
         if (outcome === 'accepted') {
-          showToast('🌿 Thank you for installing Mintal Math!');
+          showToast('Thank you for installing Mintal Math!');
           elements.installBtn.style.display = 'none';
         }
         deferredPrompt = null;
@@ -1747,26 +1998,43 @@
       else checkAnswer();
     });
 
+    elements.comparisonChoices.querySelectorAll('.comparison-btn').forEach((button) => {
+      button.addEventListener('click', () => checkAnswer(button.dataset.comparison));
+    });
+
     elements.flipBtn.addEventListener('click', () => flipCard());
     elements.flashcard.addEventListener('click', (e) => {
       if (e.target.tagName !== 'BUTTON') flipCard();
     });
     elements.skipBtn.addEventListener('click', () => showNextProblem());
-    elements.startSessionBtn.addEventListener('click', startCurrentSession);
+    elements.startSessionBtn.addEventListener('click', openSessionSetupDialog);
+    elements.confirmSessionBtn.addEventListener('click', () => {
+      closeSessionSetupDialog();
+      startCurrentSession();
+    });
+    elements.closeSessionDialogBtn.addEventListener('click', closeSessionSetupDialog);
+    elements.cancelSessionDialogBtn.addEventListener('click', closeSessionSetupDialog);
+    elements.sessionSetupDialog.addEventListener('click', (event) => {
+      if (event.target === elements.sessionSetupDialog) {
+        closeSessionSetupDialog();
+      }
+    });
     elements.startDailyBtn.addEventListener('click', () => {
       state.mode = 'daily';
       startDailyMint();
     });
-    elements.setupWeakspotsBtn.addEventListener('click', () => {
-      state.targetDrillWeakSpot = true;
-      startCurrentSession();
-    });
-    elements.setupMasteryBtn.addEventListener('click', openAnalyticsModal);
     elements.exitPracticeBtn.addEventListener('click', goToSetupView);
 
     elements.themeBtn.addEventListener('click', toggleTheme);
     elements.soundBtn.addEventListener('click', toggleSound);
     elements.analyticsBtn.addEventListener('click', openAnalyticsModal);
+    if (elements.headerSettings) {
+      elements.headerSettings.addEventListener('click', (event) => {
+        if (event.target.closest('.settings-menu-item')) {
+          elements.headerSettings.open = false;
+        }
+      });
+    }
     elements.viewWeakspotsBtn.addEventListener('click', openAnalyticsModal);
     elements.leavesBadge.addEventListener('click', openAnalyticsModal);
 
@@ -1776,7 +2044,7 @@
     elements.drillWeakspotsBtn.addEventListener('click', () => {
       elements.analyticsModal.classList.remove('open');
       state.targetDrillWeakSpot = true;
-      showToast('🎯 Weak spots drill started!');
+      showToast('Weak spots practice started');
       showNextProblem();
     });
 
@@ -1797,31 +2065,10 @@
       }
     });
 
-    // Mode Selector
+    // Mode Selector — stages a session mode; confirmation starts the session
     document.querySelectorAll('.mode-btn').forEach((btn) => {
       btn.addEventListener('click', () => {
-        document.querySelectorAll('.mode-btn').forEach((b) => {
-          b.classList.remove('active');
-          b.setAttribute('aria-selected', 'false');
-        });
-        btn.classList.add('active');
-        btn.setAttribute('aria-selected', 'true');
-
-        const mode = btn.dataset.mode;
-        state.mode = mode;
-
-        if (mode === 'daily') {
-          startDailyMint();
-        } else if (mode === 'speedrun') {
-          startSpeedrun();
-        } else if (mode === 'test20') {
-          startTest20();
-        } else {
-          // Standard practice
-          clearInterval(state.speedrun.timer);
-          elements.speedrunBanner.classList.add('hidden');
-          showNextProblem();
-        }
+        selectSessionMode(btn.dataset.mode);
       });
     });
 
@@ -1889,8 +2136,10 @@
     elements.numpadToggle.addEventListener('click', () => {
       const isVisible = getComputedStyle(elements.numpad).display === 'grid';
       elements.numpad.style.display = isVisible ? 'none' : 'grid';
-      elements.numpadToggle.textContent = isVisible ? 'Show Touch Numpad' : 'Hide Touch Numpad';
+      updateNumpadToggleLabel(!isVisible);
     });
+    updateNumpadToggleLabel();
+    window.addEventListener('resize', () => updateNumpadToggleLabel());
 
     elements.numpad.querySelectorAll('.numpad-btn').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -1899,6 +2148,10 @@
           elements.answerInput.value = '';
         } else if (key === 'backspace') {
           elements.answerInput.value = elements.answerInput.value.slice(0, -1);
+        } else if (key === 'sign') {
+          elements.answerInput.value = elements.answerInput.value.startsWith('-')
+            ? elements.answerInput.value.slice(1)
+            : `-${elements.answerInput.value}`;
         } else {
           elements.answerInput.value += key;
         }
@@ -1907,8 +2160,7 @@
     });
 
     // Pause Timer Listeners
-    if (elements.pauseBtn) elements.pauseBtn.addEventListener('click', togglePause);
-    if (elements.cardPauseBtn) elements.cardPauseBtn.addEventListener('click', togglePause);
+    if (elements.practicePauseBtn) elements.practicePauseBtn.addEventListener('click', togglePause);
     if (elements.speedrunPauseBtn) elements.speedrunPauseBtn.addEventListener('click', togglePause);
     if (elements.resumeBtn) elements.resumeBtn.addEventListener('click', togglePause);
 
@@ -1923,13 +2175,18 @@
         togglePause();
         return;
       }
-      if (e.key === ' ' && document.activeElement !== elements.answerInput) {
+      if (e.key === ' ' && document.activeElement !== elements.answerInput && !e.target.closest('button')) {
         e.preventDefault();
         flipCard();
       } else if (e.key === 'Escape') {
         elements.answerInput.value = '';
       }
     });
+  }
+
+  function updateNumpadToggleLabel(isVisible = getComputedStyle(elements.numpad).display === 'grid') {
+    elements.numpadToggle.textContent = isVisible ? 'Hide keypad' : 'Show keypad';
+    elements.numpadToggle.setAttribute('aria-expanded', String(isVisible));
   }
 
   // --- Initialization ---
@@ -1940,6 +2197,7 @@
     setupEvents();
     updateStatusBar();
     updateXPDisplay();
+    updateStartSessionBtnLabel();
     showNextProblem();
   }
 
