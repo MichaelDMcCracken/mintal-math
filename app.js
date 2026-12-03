@@ -208,6 +208,10 @@
     targetDrillWeakSpot: false,
     activeLeitnerFilter: null, // filter by box 1..5
     reviewFractionKey: null,
+    timeMode: 'elapsed',
+    timeDifficulty: 'simple',
+    timeAdaptive: false,
+    lastTimeKey: null,
 
     currentProblem: null,
     cardFlipped: false,
@@ -386,6 +390,21 @@
     // Toggles & Inputs
     adaptiveToggle: document.getElementById('adaptive-toggle'),
     arithmeticOptions: document.getElementById('arithmetic-options'),
+    timeOptions: document.getElementById('time-options'),
+    timeMode: document.getElementById('time-mode'),
+    timeDifficulty: document.getElementById('time-difficulty'),
+    timeAdaptive: document.getElementById('time-adaptive'),
+    timeAnswer: document.getElementById('time-answer'),
+    timeHour: document.getElementById('time-hour'),
+    timeMinute: document.getElementById('time-minute'),
+    timePeriod: document.getElementById('time-period'),
+    timePeriodLabel: document.getElementById('time-period-label'),
+    timeHourLabel: document.getElementById('time-hour-label'),
+    timeAssistance: document.getElementById('time-assistance'),
+    timeClock: document.getElementById('time-clock'),
+    clockHour: document.getElementById('clock-hour'),
+    clockMinute: document.getElementById('clock-minute'),
+    clockCaption: document.getElementById('clock-caption'),
     actionSection: document.querySelector('.action-section'),
     comparisonChoices: document.getElementById('comparison-choices'),
     answerInput: document.getElementById('answer-input'),
@@ -861,8 +880,112 @@
     return problem;
   }
 
+  // --- Time Practice (all clock values are minutes after midnight) ---
+  function formatClock(minutes) {
+    const hour = Math.floor(minutes / 60);
+    return `${hour % 12 || 12}:${String(minutes % 60).padStart(2, '0')} ${hour < 12 ? 'AM' : 'PM'}`;
+  }
+
+  function formatDuration(minutes) {
+    return `${Math.floor(minutes / 60)} hr ${String(minutes % 60).padStart(2, '0')} min`;
+  }
+
+  function parseTimeAnswer(hours, minutes, period, isDuration) {
+    if (!/^\d{1,2}$/.test(hours.trim()) || !/^\d{1,2}$/.test(minutes.trim())) return null;
+    const h = Number(hours), m = Number(minutes);
+    if (m > 59 || (isDuration ? h > 23 : h < 1 || h > 12)) return null;
+    if (isDuration) return h * 60 + m;
+    if (period !== 'AM' && period !== 'PM') return null;
+    return (h % 12 + (period === 'PM' ? 12 : 0)) * 60 + m;
+  }
+
+  function timeSkills(start, duration) {
+    const end = (start + duration) % 1440;
+    const skills = [];
+    if (start % 60 + duration % 60 >= 60) skills.push('carrying');
+    if (end % 60 < duration % 60) skills.push('borrowing');
+    if (Math.floor(start / 720) !== Math.floor((start + duration) / 720)) skills.push('boundary');
+    return skills;
+  }
+
+  function chooseTimeDifficulty(selected, adaptive, stats) {
+    const levels = ['simple', 'moderate', 'challenging'];
+    const index = levels.indexOf(selected);
+    if (!adaptive || !stats || !stats.recent || stats.recent.length < 5) return selected;
+    const recent = stats.recent.slice(-10);
+    const accuracy = recent.filter(Boolean).length / recent.length;
+    if (accuracy >= 0.8) return levels[Math.min(2, index + 1)];
+    if (accuracy < 0.5) return levels[Math.max(0, index - 1)];
+    return selected;
+  }
+
+  function generateTimeProblem(mode, selected, adaptive, stats, previousKey, rng = Math.random) {
+    const difficulty = chooseTimeDifficulty(selected, adaptive, stats);
+    const pick = (n) => Math.floor(rng() * n);
+    const weak = adaptive && stats && stats.skills
+      ? Object.keys(stats.skills).filter((skill) => {
+        const record = stats.skills[skill];
+        return record.wrong >= 2 && record.wrong > record.correct;
+      }) : [];
+    const target = weak.length && difficulty !== 'simple' && rng() < 0.7 ? weak[pick(weak.length)] : null;
+    let start, duration, missing, key, skills;
+    for (let attempt = 0; attempt < 150; attempt++) {
+      start = difficulty === 'simple' ? pick(24) * 60 : pick(288) * 5;
+      duration = difficulty === 'simple' ? (pick(4) + 1) * 60
+        : difficulty === 'moderate' ? (pick(47) + 1) * 5
+          : (pick(73) + 24) * 5;
+      missing = mode === 'missing' ? ['start', 'end', 'duration'][pick(3)]
+        : mode === 'elapsed' ? 'duration' : mode === 'add' ? 'end' : 'start';
+      skills = timeSkills(start, duration);
+      key = `time:${mode}:${start}:${duration}:${missing}`;
+      if (key !== previousKey && (!target || skills.includes(target))) break;
+    }
+    const end = (start + duration) % 1440;
+    const answer = missing === 'duration' ? duration : missing === 'start' ? start : end;
+    const descriptions = {
+      elapsed: `How much time from ${formatClock(start)} to ${formatClock(end)}?`,
+      add: `${formatClock(start)} + ${formatDuration(duration)} = ?`,
+      subtract: `${formatClock(end)} − ${formatDuration(duration)} = ?`,
+      missing: `Start: ${missing === 'start' ? '?' : formatClock(start)} · End: ${missing === 'end' ? '?' : formatClock(end)} · Duration: ${missing === 'duration' ? '?' : formatDuration(duration)}`
+    };
+    const notes = [];
+    if (skills.includes('carrying')) notes.push('Carry 60 minutes into an hour.');
+    if (skills.includes('borrowing')) notes.push('When subtracting, borrow 1 hour as 60 minutes.');
+    if (skills.includes('boundary')) notes.push('Switch AM/PM at noon or midnight.');
+    const tip = `${formatClock(start)} + ${formatDuration(duration)} = ${formatClock(end)}. ${notes.join(' ')}`;
+    return {
+      type: 'time', mode, difficulty, start, end, duration, missing, answer, skills, key,
+      referenceTime: missing === 'start' ? end : start,
+      displayText: descriptions[mode], badge: { elapsed: 'Elapsed time', add: 'Add time', subtract: 'Subtract time', missing: 'Missing time' }[mode],
+      tip
+    };
+  }
+
+  function recordTimePerformance(data, problem, correct) {
+    if (!data.timeModes) data.timeModes = {};
+    const stats = data.timeModes[problem.mode] || (data.timeModes[problem.mode] = { attempts: 0, correct: 0, recent: [], skills: {} });
+    stats.attempts++;
+    if (correct) stats.correct++;
+    stats.recent.push(correct);
+    stats.recent = stats.recent.slice(-10);
+    problem.skills.forEach((skill) => {
+      const rec = stats.skills[skill] || (stats.skills[skill] = { correct: 0, wrong: 0 });
+      rec[correct ? 'correct' : 'wrong']++;
+    });
+  }
+
   // --- Main Problem Generator ---
   function generateProblem() {
+    if (state.mode === 'time') {
+      const data = loadUserData();
+      const problem = generateTimeProblem(state.timeMode, state.timeDifficulty, state.timeAdaptive,
+        data.timeModes && data.timeModes[state.timeMode], state.lastTimeKey);
+      state.lastTimeKey = problem.key;
+      elements.adaptiveBannerText.textContent = state.timeAdaptive
+        ? `Adaptive time practice: ${problem.difficulty}.`
+        : 'Time practice: use the selected difficulty.';
+      return problem;
+    }
     if (state.reviewFractionKey) {
       const key = state.reviewFractionKey;
       state.reviewFractionKey = null;
@@ -1057,6 +1180,7 @@
       const modeTitles = {
         practice: 'Practice',
         fractions: 'Compare fractions',
+        time: 'Time practice',
         daily: 'Daily Mint',
         speedrun: '60s Sprint',
         test20: 'Target 20'
@@ -1072,6 +1196,8 @@
     setTimeout(() => {
       if (state.currentProblem.type === 'fraction-comparison') {
         elements.comparisonChoices.querySelector('button').focus();
+      } else if (state.currentProblem.type === 'time') {
+        elements.timeHour.focus();
       } else {
         elements.answerInput.focus();
       }
@@ -1141,6 +1267,8 @@
       if (state.currentProblem.type === 'fraction-comparison') {
         const choice = elements.comparisonChoices.querySelector('button:not(:disabled)');
         if (choice && !elements.comparisonChoices.hidden) choice.focus();
+      } else if (state.currentProblem.type === 'time') {
+        elements.timeHour.focus();
       } else {
         elements.answerInput.focus();
       }
@@ -1167,8 +1295,29 @@
     state.currentProblem = generateProblem();
     state.problemStartTime = Date.now();
     const isComparison = state.currentProblem.type === 'fraction-comparison';
+    const isTime = state.currentProblem.type === 'time';
     elements.actionSection.classList.toggle('comparison-mode', isComparison);
+    elements.actionSection.classList.toggle('time-mode', isTime);
     elements.problemText.classList.toggle('fraction-comparison', isComparison);
+    elements.problemText.classList.toggle('time-problem', isTime);
+    if (elements.timeAnswer) {
+      elements.timeAnswer.hidden = !isTime;
+      elements.timeAssistance.hidden = !isTime;
+      if (isTime) {
+        const problem = state.currentProblem;
+        const durationAnswer = problem.missing === 'duration';
+        elements.timeHour.value = '';
+        elements.timeMinute.value = '';
+        elements.timePeriod.value = 'AM';
+        elements.timePeriodLabel.hidden = durationAnswer;
+        elements.timeHourLabel.textContent = durationAnswer ? 'Hours' : 'Hour';
+        elements.clockHour.setAttribute('transform', `rotate(${problem.referenceTime % 720 / 2} 60 60)`);
+        elements.clockMinute.setAttribute('transform', `rotate(${problem.referenceTime % 60 * 6} 60 60)`);
+        const clockLabel = `Reference: ${formatClock(problem.referenceTime)}`;
+        elements.timeClock.setAttribute('aria-label', clockLabel);
+        elements.clockCaption.textContent = clockLabel;
+      }
+    }
     elements.comparisonChoices.hidden = false;
     elements.comparisonChoices.querySelectorAll('button').forEach((button) => {
       button.disabled = false;
@@ -1198,15 +1347,18 @@
     // Badges & Solution
     elements.cardBadge.textContent = state.currentProblem.badge;
     const boxNum = state.currentProblem.box || 1;
+    elements.leitnerBadge.hidden = isTime;
     elements.leitnerBadge.textContent = `Box ${boxNum}`;
     elements.solutionAnswer.textContent = isComparison
       ? state.currentProblem.displayText.replace('?', state.currentProblem.answer)
-      : state.currentProblem.answer;
+      : isTime ? (state.currentProblem.missing === 'duration' ? formatDuration(state.currentProblem.answer) : formatClock(state.currentProblem.answer)) : state.currentProblem.answer;
     elements.solutionTip.innerHTML = `<strong>Mental Tip:</strong> ${state.currentProblem.tip}`;
 
     elements.answerInput.value = '';
     if (isComparison && elements.practiceView.style.display !== 'none') {
       elements.comparisonChoices.querySelector('button').focus({ preventScroll: true });
+    } else if (isTime && elements.practiceView.style.display !== 'none') {
+      elements.timeHour.focus();
     } else if (!isComparison) {
       elements.answerInput.focus();
     }
@@ -1220,6 +1372,7 @@
     }
 
     const isComparison = state.currentProblem.type === 'fraction-comparison';
+    const isTime = state.currentProblem.type === 'time';
     let userAnswer;
     if (isComparison) {
       if (state.answerPending || !['<', '=', '>'].includes(comparisonAnswer)) return;
@@ -1228,6 +1381,17 @@
       elements.comparisonChoices.querySelectorAll('button').forEach((button) => {
         button.disabled = true;
       });
+      elements.skipBtn.querySelector('span').textContent = 'Next';
+    } else if (isTime) {
+      if (state.answerPending) return;
+      userAnswer = parseTimeAnswer(elements.timeHour.value, elements.timeMinute.value,
+        elements.timePeriod.value, state.currentProblem.missing === 'duration');
+      if (userAnswer === null) {
+        showToast('Enter valid hours and minutes' + (state.currentProblem.missing === 'duration' ? '.' : ' and choose AM or PM.'));
+        elements.timeHour.focus();
+        return;
+      }
+      state.answerPending = true;
       elements.skipBtn.querySelector('span').textContent = 'Next';
     } else {
       const rawVal = elements.answerInput.value.trim();
@@ -1248,7 +1412,7 @@
     const submittedProblem = state.currentProblem;
 
     // Save in storage with Leitner box progression
-    recordProblemAttempt(state.currentProblem.key, isCorrect, latencyMs);
+    recordProblemAttempt(state.currentProblem.key, isCorrect, latencyMs, isTime ? state.currentProblem : null);
 
     state.session.totalAttempted++;
     state.session.latencies.push(latencyMs);
@@ -1270,7 +1434,7 @@
       awardLeaves(leavesGained);
 
       if (ph) {
-        ph.textContent = userAnswer;
+        ph.textContent = isTime ? (state.currentProblem.missing === 'duration' ? formatDuration(userAnswer) : formatClock(userAnswer)) : userAnswer;
         ph.style.color = 'var(--accent-correct)';
       }
       elements.cardFeedback.textContent = 'Correct!';
@@ -1294,7 +1458,7 @@
           state.mode === 'speedrun' ||
           (state.mode === 'daily' && state.daily.active) ||
           (state.mode === 'test20' && state.test20.active);
-        if (state.mode === 'practice' || state.mode === 'fractions' || challengeStillActive) {
+        if (state.mode === 'practice' || state.mode === 'fractions' || state.mode === 'time' || challengeStillActive) {
           showNextProblem();
         }
       }, 550);
@@ -1303,10 +1467,11 @@
       state.session.streak = 0;
 
       if (ph) {
-        ph.textContent = userAnswer;
+        ph.textContent = isTime ? (state.currentProblem.missing === 'duration' ? formatDuration(userAnswer) : formatClock(userAnswer)) : userAnswer;
         ph.style.color = 'var(--accent-wrong)';
       }
-      elements.cardFeedback.textContent = `Incorrect. Answer is ${state.currentProblem.answer}`;
+      const correctAnswer = isTime ? (state.currentProblem.missing === 'duration' ? formatDuration(state.currentProblem.answer) : formatClock(state.currentProblem.answer)) : state.currentProblem.answer;
+      elements.cardFeedback.textContent = `Incorrect. Answer is ${correctAnswer}`;
       elements.cardFeedback.className = 'card-feedback wrong';
 
       setTimeout(() => {
@@ -1325,32 +1490,36 @@
     updateStatusBar();
   }
 
-  function recordProblemAttempt(key, isCorrect, latencyMs) {
+  function recordProblemAttempt(key, isCorrect, latencyMs, timeProblem) {
     const data = loadUserData();
-    if (!data.problems[key]) {
-      data.problems[key] = {
-        attempts: 0,
-        correct: 0,
-        wrong: 0,
-        box: 1,
-        lastLatencyMs: latencyMs,
-        lastSeen: Date.now()
-      };
-    }
-
-    const rec = data.problems[key];
-    rec.attempts++;
-    if (isCorrect) {
-      rec.correct++;
-      // Advance Leitner Box: Box 1 -> Box 5
-      rec.box = Math.min(5, (rec.box || 1) + 1);
+    if (timeProblem) {
+      recordTimePerformance(data, timeProblem, isCorrect);
     } else {
-      rec.wrong++;
-      // Demote to Box 1 on error
-      rec.box = 1;
+      if (!data.problems[key]) {
+        data.problems[key] = {
+          attempts: 0,
+          correct: 0,
+          wrong: 0,
+          box: 1,
+          lastLatencyMs: latencyMs,
+          lastSeen: Date.now()
+        };
+      }
+
+      const rec = data.problems[key];
+      rec.attempts++;
+      if (isCorrect) {
+        rec.correct++;
+        // Advance Leitner Box: Box 1 -> Box 5
+        rec.box = Math.min(5, (rec.box || 1) + 1);
+      } else {
+        rec.wrong++;
+        // Demote to Box 1 on error
+        rec.box = 1;
+      }
+      rec.lastLatencyMs = latencyMs;
+      rec.lastSeen = Date.now();
     }
-    rec.lastLatencyMs = latencyMs;
-    rec.lastSeen = Date.now();
 
     data.overall.totalAttempted++;
     if (isCorrect) data.overall.totalCorrect++;
@@ -1628,6 +1797,10 @@
     } else if (state.mode === 'test20') {
       startTest20();
     } else {
+      if (state.mode === 'time') {
+        state.lastTimeKey = null;
+        elements.timeAssistance.querySelector('details').open = false;
+      }
       if (state.mode === 'fractions') {
         state.activeLeitnerFilter = null;
         state.targetDrillWeakSpot = false;
@@ -1639,7 +1812,8 @@
 
   function selectSessionMode(mode) {
     state.mode = mode;
-    elements.arithmeticOptions.hidden = mode === 'fractions';
+    elements.arithmeticOptions.hidden = mode === 'fractions' || mode === 'time';
+    if (elements.timeOptions) elements.timeOptions.hidden = mode !== 'time';
     document.querySelectorAll('.mode-btn').forEach((btn) => {
       const selected = btn.dataset.mode === mode;
       btn.classList.toggle('active', selected);
@@ -1671,6 +1845,7 @@
     const labels = {
       practice: 'Start practicing',
       fractions: 'Start comparing',
+      time: 'Start time practice',
       daily: 'Start Daily Mint',
       speedrun: 'Start 60-second sprint',
       test20: 'Start 20-question test'
@@ -1688,6 +1863,16 @@
     elements.mTotalSolved.textContent = total;
     elements.mOverallAccuracy.textContent = `${accuracy}%`;
     elements.mBestStreak.textContent = data.overall.bestStreak || state.session.bestStreak;
+
+    const timeProgress = document.getElementById('time-progress');
+    const timeProgressList = document.getElementById('time-progress-list');
+    const timeLabels = { elapsed: 'Elapsed time', add: 'Add time', subtract: 'Subtract time', missing: 'Missing time' };
+    timeProgress.hidden = !data.timeModes || !Object.keys(data.timeModes).length;
+    timeProgressList.textContent = Object.keys(timeLabels).filter((mode) => data.timeModes && data.timeModes[mode])
+      .map((mode) => {
+        const stats = data.timeModes[mode];
+        return `${timeLabels[mode]}: ${stats.correct}/${stats.attempts} correct`;
+      }).join(' · ');
 
     updateXPDisplay();
 
@@ -2071,6 +2256,10 @@
         selectSessionMode(btn.dataset.mode);
       });
     });
+
+    elements.timeMode.addEventListener('change', (event) => { state.timeMode = event.target.value; });
+    elements.timeDifficulty.addEventListener('change', (event) => { state.timeDifficulty = event.target.value; });
+    elements.timeAdaptive.addEventListener('change', (event) => { state.timeAdaptive = event.target.checked; });
 
     // Operation Pills (All: Arithmetic + Specialist)
     document.querySelectorAll('.op-pill').forEach((pill) => {

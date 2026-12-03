@@ -131,6 +131,7 @@
               <div class="mode-selector" role="tablist">
                 <button class="mode-btn active" data-mode="practice" role="tab" aria-selected="true">Practice</button>
                 <button class="mode-btn" data-mode="fractions" role="tab" aria-selected="false">Compare fractions</button>
+                <button class="mode-btn" data-mode="time" role="tab" aria-selected="false">Time practice</button>
                 <button class="mode-btn" data-mode="speedrun" role="tab" aria-selected="false">60-second sprint</button>
                 <button class="mode-btn" data-mode="test20" role="tab" aria-selected="false">20-question test</button>
               </div>
@@ -193,6 +194,23 @@
                 <span id="custom-max-val" class="slider-val">25</span>
               </div>
             </div>
+          </div>
+          <div id="time-options" class="time-options" hidden>
+            <label for="time-mode">Time skill</label>
+            <select id="time-mode">
+              <option value="elapsed">Elapsed time</option>
+              <option value="add">Add time</option>
+              <option value="subtract">Subtract time</option>
+              <option value="missing">Missing time</option>
+            </select>
+            <label for="time-difficulty">Difficulty</label>
+            <select id="time-difficulty">
+              <option value="simple">Simple</option>
+              <option value="moderate">Moderate</option>
+              <option value="challenging">Challenging</option>
+            </select>
+            <label><input id="time-adaptive" type="checkbox" /> Adaptive difficulty</label>
+            <p>Use a 12-hour clock. End times are on the same day or the next day; durations are under 24 hours.</p>
           </div>
         </section>
         <div class="session-dialog-actions">
@@ -315,6 +333,22 @@
 
       <!-- ACTION / INPUT AREA -->
       <section class="action-section">
+        <div id="time-assistance" hidden>
+          <details>
+            <summary>Show reference clock</summary>
+            <svg id="time-clock" viewBox="0 0 120 120" role="img" aria-label="Reference clock">
+              <circle cx="60" cy="60" r="55" fill="var(--surface, white)" stroke="currentColor" stroke-width="2" />
+              <text x="60" y="18" text-anchor="middle">12</text>
+              <text x="105" y="64" text-anchor="middle">3</text>
+              <text x="60" y="110" text-anchor="middle">6</text>
+              <text x="15" y="64" text-anchor="middle">9</text>
+              <line id="clock-hour" x1="60" y1="60" x2="60" y2="33" stroke="currentColor" stroke-width="4" stroke-linecap="round" />
+              <line id="clock-minute" x1="60" y1="60" x2="60" y2="20" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+              <circle cx="60" cy="60" r="3" fill="currentColor" />
+            </svg>
+            <span id="clock-caption"></span>
+          </details>
+        </div>
         <div id="comparison-choices" class="comparison-choices" role="group" aria-labelledby="comparison-prompt">
           <p id="comparison-prompt">Compare the left number to the right number:</p>
           <button type="button" class="comparison-btn" data-comparison="&lt;"><span aria-hidden="true">&lt;</span><span class="comparison-label">Less than</span></button>
@@ -322,6 +356,12 @@
           <button type="button" class="comparison-btn" data-comparison="&gt;"><span aria-hidden="true">&gt;</span><span class="comparison-label">Greater than</span></button>
         </div>
         <form id="answer-form" class="input-container" autocomplete="off" onsubmit="return false;">
+          <div id="time-answer" class="time-answer" hidden>
+            <label><span id="time-hour-label">Hour</span><input id="time-hour" type="text" inputmode="numeric" maxlength="2" autocomplete="off" placeholder="h" /></label>
+            <span aria-hidden="true">:</span>
+            <label>Minutes<input id="time-minute" type="text" inputmode="numeric" maxlength="2" autocomplete="off" placeholder="mm" /></label>
+            <label id="time-period-label">Period<select id="time-period"><option value="AM">AM</option><option value="PM">PM</option></select></label>
+          </div>
           <input 
             type="text"
             id="answer-input" 
@@ -404,6 +444,11 @@
             <div id="stat-avg-time" class="num">--</div>
             <div class="txt">Average time</div>
           </div>
+        </section>
+
+        <section id="time-progress" class="analytics-section" hidden>
+          <h3 class="analytics-section-heading">Time practice</h3>
+          <div id="time-progress-list"></div>
         </section>
 
         <section class="analytics-section daily-habit" hidden>
