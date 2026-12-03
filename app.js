@@ -899,11 +899,12 @@
     return (h % 12 + (period === 'PM' ? 12 : 0)) * 60 + m;
   }
 
-  function timeSkills(start, duration) {
+  function timeSkills(start, duration, missing) {
     const end = (start + duration) % 1440;
     const skills = [];
-    if (start % 60 + duration % 60 >= 60) skills.push('carrying');
-    if (end % 60 < duration % 60) skills.push('borrowing');
+    if (missing === 'end' && start % 60 + duration % 60 >= 60) skills.push('carrying');
+    if (missing === 'start' && end % 60 < duration % 60) skills.push('borrowing');
+    if (missing === 'duration' && end % 60 < start % 60) skills.push('borrowing');
     if (Math.floor(start / 720) !== Math.floor((start + duration) / 720)) skills.push('boundary');
     return skills;
   }
@@ -936,7 +937,7 @@
           : (pick(73) + 24) * 5;
       missing = mode === 'missing' ? ['start', 'end', 'duration'][pick(3)]
         : mode === 'elapsed' ? 'duration' : mode === 'add' ? 'end' : 'start';
-      skills = timeSkills(start, duration);
+      skills = timeSkills(start, duration, missing);
       key = `time:${mode}:${start}:${duration}:${missing}`;
       if (key !== previousKey && (!target || skills.includes(target))) break;
     }
@@ -2359,12 +2360,12 @@
         if (e.key === 'Escape') elements.analyticsModal.classList.remove('open');
         return;
       }
-      if (e.key === 'p' || e.key === 'P') {
+      if ((e.key === 'p' || e.key === 'P') && e.target.tagName !== 'SELECT') {
         e.preventDefault();
         togglePause();
         return;
       }
-      if (e.key === ' ' && document.activeElement !== elements.answerInput && !e.target.closest('button')) {
+      if (e.key === ' ' && !e.target.closest('input, select, textarea, button')) {
         e.preventDefault();
         flipCard();
       } else if (e.key === 'Escape') {
