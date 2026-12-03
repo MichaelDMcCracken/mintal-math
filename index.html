@@ -138,6 +138,14 @@
 
           </div>
 
+          <div id="fraction-options" class="fraction-options" hidden>
+            <label for="fraction-mode">Fraction exercise</label>
+            <select id="fraction-mode">
+              <option value="compare">Compare two numbers</option>
+              <option value="order">Order least to greatest</option>
+              <option value="extreme">Find the greatest or least</option>
+            </select>
+          </div>
           <div id="arithmetic-options" class="arithmetic-options">
             <div class="controls-grid">
               <div class="control-group">
@@ -291,11 +299,11 @@
               </div>
             </div>
 
-            <div class="card-feedback" id="card-feedback"></div>
+            <div class="card-feedback" id="card-feedback" aria-live="polite"></div>
           </div>
 
           <!-- Back of Card (Answer & Mental Tip) -->
-          <div class="flashcard-face card-back">
+          <div class="flashcard-face card-back" aria-hidden="true">
             <div class="card-meta">
               <span class="solution-title">Solution & Strategy</span>
               <span class="flip-hint">Click to flip back</span>
@@ -313,6 +321,12 @@
         </div>
       </main>
 
+      <details id="fraction-visual" class="fraction-visual" hidden>
+        <summary>Show fraction bars</summary>
+        <p>Each outlined section is one whole. Compare the shaded lengths.</p>
+        <div id="fraction-bars"></div>
+      </details>
+
       <!-- ACTION / INPUT AREA -->
       <section class="action-section">
         <div id="comparison-choices" class="comparison-choices" role="group" aria-labelledby="comparison-prompt">
@@ -320,6 +334,12 @@
           <button type="button" class="comparison-btn" data-comparison="&lt;"><span aria-hidden="true">&lt;</span><span class="comparison-label">Less than</span></button>
           <button type="button" class="comparison-btn" data-comparison="="><span aria-hidden="true">=</span><span class="comparison-label">Equal to</span></button>
           <button type="button" class="comparison-btn" data-comparison="&gt;"><span aria-hidden="true">&gt;</span><span class="comparison-label">Greater than</span></button>
+        </div>
+        <div id="fraction-group-choices" class="fraction-group-choices" hidden>
+          <p id="fraction-group-prompt"></p>
+          <div id="fraction-group-buttons" class="fraction-group-buttons" role="group" aria-labelledby="fraction-group-prompt"></div>
+          <p id="fraction-order-status" aria-live="polite"></p>
+          <button type="button" id="fraction-order-reset" class="btn-secondary">Start order again</button>
         </div>
         <form id="answer-form" class="input-container" autocomplete="off" onsubmit="return false;">
           <input 

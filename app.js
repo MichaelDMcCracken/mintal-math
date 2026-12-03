@@ -208,6 +208,8 @@
     targetDrillWeakSpot: false,
     activeLeitnerFilter: null, // filter by box 1..5
     reviewFractionKey: null,
+    fractionMode: 'compare',
+    fractionOrder: [],
 
     currentProblem: null,
     cardFlipped: false,
@@ -386,6 +388,15 @@
     // Toggles & Inputs
     adaptiveToggle: document.getElementById('adaptive-toggle'),
     arithmeticOptions: document.getElementById('arithmetic-options'),
+    fractionOptions: document.getElementById('fraction-options'),
+    fractionMode: document.getElementById('fraction-mode'),
+    fractionVisual: document.getElementById('fraction-visual'),
+    fractionBars: document.getElementById('fraction-bars'),
+    fractionGroupChoices: document.getElementById('fraction-group-choices'),
+    fractionGroupPrompt: document.getElementById('fraction-group-prompt'),
+    fractionGroupButtons: document.getElementById('fraction-group-buttons'),
+    fractionOrderStatus: document.getElementById('fraction-order-status'),
+    fractionOrderReset: document.getElementById('fraction-order-reset'),
     actionSection: document.querySelector('.action-section'),
     comparisonChoices: document.getElementById('comparison-choices'),
     answerInput: document.getElementById('answer-input'),
@@ -410,6 +421,8 @@
 
     // Flashcard Components
     flashcard: document.getElementById('flashcard'),
+    cardFront: document.querySelector('.card-front'),
+    cardBack: document.querySelector('.card-back'),
     cardBadge: document.getElementById('card-badge'),
     leitnerBadge: document.getElementById('leitner-badge'),
     problemText: document.getElementById('problem-text'),
@@ -707,17 +720,24 @@
   }
 
   function recreateProblemFromKey(key, box) {
+    const groupMatch = key.match(/^frac:(order|greatest|least):(\d+-\d+-\d+(?:\|\d+-\d+-\d+){2,3})$/);
+    if (groupMatch) {
+      const parts = groupMatch[2].split('|').map((item) => {
+        const [whole, numerator, denominator] = item.split('-').map(Number);
+        return { whole, numerator, denominator };
+      });
+      if (parts.every(validFractionPart) &&
+          parts.every((part, i) => parts.slice(0, i).every((other) => compareFractionParts(part, other) !== 0))) {
+        return createFractionGroup(groupMatch[1], parts, box);
+      }
+      return null;
+    }
     const fractionMatch = key.match(/^frac:(\d+)-(\d+)-(\d+)\|(\d+)-(\d+)-(\d+)$/);
     if (fractionMatch) {
       const [, lw, ln, ld, rw, rn, rd] = fractionMatch.map(Number);
       const left = { whole: lw, numerator: ln, denominator: ld };
       const right = { whole: rw, numerator: rn, denominator: rd };
-      if ([left, right].every((part) =>
-        part.whole <= 2 && [2, 3, 4, 5, 6, 8].includes(part.denominator)
-        && part.numerator > 0
-        && (part.numerator < part.denominator ||
-          (part.whole === 0 && part.numerator > part.denominator && part.numerator < part.denominator * 2))
-      )) {
+      if ([left, right].every(validFractionPart)) {
         return createFractionComparison(left, right, box);
       }
       return null;
@@ -810,15 +830,35 @@
     return null;
   }
 
+  function validFractionPart(part) {
+    return (part.denominator === 1 && part.numerator === 0 && part.whole >= 1 && part.whole <= 3) ||
+      (part.whole <= 2 && [2, 3, 4, 5, 6, 8, 10, 12].includes(part.denominator) &&
+        part.numerator > 0 && (part.numerator < part.denominator ||
+          (part.whole === 0 && part.numerator <= part.denominator * 2)));
+  }
+
+  function compareFractionParts(left, right) {
+    return (left.whole * left.denominator + left.numerator) * right.denominator -
+      (right.whole * right.denominator + right.numerator) * left.denominator;
+  }
+
+  function formatFraction(part) {
+    if (part.denominator === 1) return String(part.whole);
+    return `${part.whole ? `${part.whole} ` : ''}${part.numerator}/${part.denominator}`;
+  }
+
+  function fractionPartKey(part) {
+    return `${part.whole}-${part.numerator}-${part.denominator}`;
+  }
+
   function createFractionComparison(left, right, box = 1) {
     const leftNumerator = left.whole * left.denominator + left.numerator;
     const rightNumerator = right.whole * right.denominator + right.numerator;
     const leftCross = leftNumerator * right.denominator;
     const rightCross = rightNumerator * left.denominator;
     const answer = leftCross < rightCross ? '<' : leftCross > rightCross ? '>' : '=';
-    const format = (part) => `${part.whole ? `${part.whole} ` : ''}${part.numerator}/${part.denominator}`;
-    const leftText = format(left);
-    const rightText = format(right);
+    const leftText = formatFraction(left);
+    const rightText = formatFraction(right);
     return {
       type: 'fraction-comparison',
       left,
@@ -828,14 +868,41 @@
       badge: 'Compare fractions',
       key: `frac:${left.whole}-${left.numerator}-${left.denominator}|${right.whole}-${right.numerator}-${right.denominator}`,
       box,
-      tip: `${left.whole || right.whole ? 'First turn mixed numbers into improper fractions. ' : ''}Compare ${leftNumerator} × ${right.denominator} = ${leftCross} and ${rightNumerator} × ${left.denominator} = ${rightCross}.`
+      tip: `${(left.whole && left.numerator) || (right.whole && right.numerator) ? 'First turn mixed numbers into improper fractions. ' : ''}Compare ${leftNumerator} × ${right.denominator} = ${leftCross} and ${rightNumerator} × ${left.denominator} = ${rightCross}.`
     };
   }
 
   function generateFractionComparison(rng = Math.random) {
-    const parts = [];
+    const parts = fractionParts();
+    const target = ['<', '=', '>'][Math.floor(rng() * 3)];
+    const variety = Math.floor(rng() * 4);
+    const pairs = [];
+    for (const left of parts) {
+      for (const right of parts) {
+        if (fractionPartKey(left) === fractionPartKey(right)) continue;
+        const difference = compareFractionParts(left, right);
+        const relation = difference < 0 ? '<' : difference > 0 ? '>' : '=';
+        if (relation !== target) continue;
+        if (target !== '=' && variety === 0 && left.denominator !== right.denominator) continue;
+        if (target !== '=' && variety === 1 && Math.abs(difference) / (left.denominator * right.denominator) > 0.25) continue;
+        if (variety === 3 && left.denominator !== 1 && right.denominator !== 1) continue;
+        pairs.push([left, right]);
+      }
+    }
+    const [left, right] = pairs[Math.floor(rng() * pairs.length)];
+    const problem = createFractionComparison(left, right);
+    problem.box = getProblemLeitnerBox(problem.key);
+    return problem;
+  }
+
+  function fractionParts() {
+    const parts = [1, 2, 3].map((whole) => ({ whole, numerator: 0, denominator: 1 }));
     for (const whole of [0, 1, 2]) {
-      for (const denominator of [2, 3, 4, 5, 6, 8]) {
+      for (const denominator of [2, 3, 4, 5, 6, 8, 10, 12]) {
+        if (whole === 0) {
+          parts.push({ whole, numerator: denominator, denominator });
+          parts.push({ whole, numerator: 2 * denominator, denominator });
+        }
         for (let numerator = 1; numerator < denominator; numerator++) {
           parts.push({ whole, numerator, denominator });
           if (whole === 0) {
@@ -844,19 +911,34 @@
         }
       }
     }
-    const target = ['<', '=', '>'][Math.floor(rng() * 3)];
-    const pairs = [];
-    for (const left of parts) {
-      for (const right of parts) {
-        if (left.whole === right.whole && left.numerator === right.numerator && left.denominator === right.denominator) continue;
-        const leftCross = (left.whole * left.denominator + left.numerator) * right.denominator;
-        const rightCross = (right.whole * right.denominator + right.numerator) * left.denominator;
-        const relation = leftCross < rightCross ? '<' : leftCross > rightCross ? '>' : '=';
-        if (relation === target) pairs.push([left, right]);
+    return parts;
+  }
+
+  function createFractionGroup(mode, parts, box = 1) {
+    const sorted = parts.map((_, index) => index).sort((a, b) => compareFractionParts(parts[a], parts[b]));
+    const answer = mode === 'order' ? sorted.join(',') : String(mode === 'least' ? sorted[0] : sorted[sorted.length - 1]);
+    const orderedText = sorted.map((index) => formatFraction(parts[index])).join(' < ');
+    return {
+      type: 'fraction-group', mode, parts, answer, orderedText,
+      badge: mode === 'order' ? 'Order fractions' : `Find the ${mode}`,
+      key: `frac:${mode}:${parts.map(fractionPartKey).join('|')}`,
+      box,
+      tip: 'Compare the lengths of the bars. Each full bar represents one whole.'
+    };
+  }
+
+  function generateFractionGroup(mode, rng = Math.random) {
+    const pool = fractionParts();
+    const parts = [];
+    const count = mode === 'order' && rng() < 0.5 ? 4 : 3;
+    while (parts.length < count) {
+      const part = pool[Math.floor(rng() * pool.length)];
+      parts.push(part);
+      for (let i = pool.length - 1; i >= 0; i--) {
+        if (compareFractionParts(pool[i], part) === 0) pool.splice(i, 1);
       }
     }
-    const [left, right] = pairs[Math.floor(rng() * pairs.length)];
-    const problem = createFractionComparison(left, right);
+    const problem = createFractionGroup(mode, parts);
     problem.box = getProblemLeitnerBox(problem.key);
     return problem;
   }
@@ -901,9 +983,12 @@
     }
 
     // Adaptive weak spot targeting
-    const weakSpots = getStrugglingProblems().filter((spot) =>
-      state.mode === 'fractions' ? spot.key.startsWith('frac:') : !spot.key.startsWith('frac:')
-    );
+    const weakSpots = getStrugglingProblems().filter((spot) => {
+      if (state.mode !== 'fractions') return !spot.key.startsWith('frac:');
+      if (state.fractionMode === 'order') return spot.key.startsWith('frac:order:');
+      if (state.fractionMode === 'extreme') return /^frac:(least|greatest):/.test(spot.key);
+      return /^frac:\d/.test(spot.key);
+    });
     const shouldTargetWeakSpot =
       state.adaptiveEnabled &&
       weakSpots.length > 0 &&
@@ -960,7 +1045,11 @@
     }
 
     if (state.mode === 'fractions') {
-      elements.adaptiveBannerText.textContent = 'Choose the sign that makes the comparison true.';
+      elements.adaptiveBannerText.textContent = state.fractionMode === 'order'
+        ? 'Select the numbers in order from least to greatest.'
+        : state.fractionMode === 'extreme' ? 'Select the requested value.' : 'Choose the sign that makes the comparison true.';
+      if (state.fractionMode === 'order') return generateFractionGroup('order');
+      if (state.fractionMode === 'extreme') return generateFractionGroup(Math.random() < 0.5 ? 'least' : 'greatest');
       return generateFractionComparison();
     }
 
@@ -1070,8 +1159,10 @@
 
     window.scrollTo({ top: 0, behavior: 'smooth' });
     setTimeout(() => {
-      if (state.currentProblem.type === 'fraction-comparison') {
-        elements.comparisonChoices.querySelector('button').focus();
+      if (state.currentProblem.type.startsWith('fraction-')) {
+        const choices = state.currentProblem.type === 'fraction-comparison' ? elements.comparisonChoices : elements.fractionGroupButtons;
+        const button = choices.querySelector('button:not(:disabled)');
+        if (button && !state.cardFlipped) button.focus();
       } else {
         elements.answerInput.focus();
       }
@@ -1138,9 +1229,10 @@
       updatePauseControls();
 
       elements.answerInput.disabled = false;
-      if (state.currentProblem.type === 'fraction-comparison') {
-        const choice = elements.comparisonChoices.querySelector('button:not(:disabled)');
-        if (choice && !elements.comparisonChoices.hidden) choice.focus();
+      if (state.currentProblem.type.startsWith('fraction-')) {
+        const choices = state.currentProblem.type === 'fraction-comparison' ? elements.comparisonChoices : elements.fractionGroupButtons;
+        const choice = choices.querySelector('button:not(:disabled)');
+        if (choice && !state.cardFlipped) choice.focus();
       } else {
         elements.answerInput.focus();
       }
@@ -1149,10 +1241,29 @@
   }
 
   // --- Display Problem on Flashcard ---
+  function renderFraction(part) {
+    if (part.denominator === 1) return `<span class="fraction-value">${part.whole}</span>`;
+    const label = `${part.whole ? `${part.whole} and ` : ''}${part.numerator} over ${part.denominator}`;
+    return `<span class="fraction-value" role="img" aria-label="${label}">${part.whole || ''}<span class="fraction-parts" aria-hidden="true"><span>${part.numerator}</span><span>${part.denominator}</span></span></span>`;
+  }
+
+  function renderFractionBars(parts) {
+    const maxWhole = Math.max(...parts.map((part) => Math.ceil(part.whole + part.numerator / part.denominator)));
+    return parts.map((part) => {
+      const value = part.whole + part.numerator / part.denominator;
+      const cells = Array.from({ length: maxWhole }, (_, i) =>
+        `<span class="fraction-bar-cell"><span style="width:${Math.max(0, Math.min(1, value - i)) * 100}%"></span></span>`
+      ).join('');
+      return `<div class="fraction-bar-row"><span>${formatFraction(part)}</span><div class="fraction-bar-track" aria-hidden="true">${cells}</div></div>`;
+    }).join('');
+  }
+
   function showNextProblem() {
     state.cardFlipped = false;
     state.answerPending = false;
     elements.flashcard.classList.remove('flipped');
+    elements.cardFront.setAttribute('aria-hidden', 'false');
+    elements.cardBack.setAttribute('aria-hidden', 'true');
     elements.cardFeedback.textContent = '';
     elements.cardFeedback.className = 'card-feedback';
 
@@ -1167,9 +1278,15 @@
     state.currentProblem = generateProblem();
     state.problemStartTime = Date.now();
     const isComparison = state.currentProblem.type === 'fraction-comparison';
-    elements.actionSection.classList.toggle('comparison-mode', isComparison);
-    elements.problemText.classList.toggle('fraction-comparison', isComparison);
-    elements.comparisonChoices.hidden = false;
+    const isGroup = state.currentProblem.type === 'fraction-group';
+    const isFraction = isComparison || isGroup;
+    elements.actionSection.classList.toggle('comparison-mode', isFraction);
+    elements.problemText.classList.toggle('fraction-comparison', isFraction);
+    elements.comparisonChoices.hidden = !isComparison;
+    elements.fractionGroupChoices.hidden = !isGroup;
+    elements.fractionVisual.hidden = !isFraction;
+    elements.fractionVisual.open = false;
+    state.fractionOrder = [];
     elements.comparisonChoices.querySelectorAll('button').forEach((button) => {
       button.disabled = false;
     });
@@ -1177,11 +1294,18 @@
 
     // Render Math Problem text
     if (isComparison) {
-      const renderFraction = (part) => {
-        const label = `${part.whole ? `${part.whole} and ` : ''}${part.numerator} over ${part.denominator}`;
-        return `<span class="fraction-value" role="img" aria-label="${label}">${part.whole || ''}<span class="fraction-parts" aria-hidden="true"><span>${part.numerator}</span><span>${part.denominator}</span></span></span>`;
-      };
       elements.problemText.innerHTML = `${renderFraction(state.currentProblem.left)} <span class="math-placeholder" id="placeholder-val">?</span> ${renderFraction(state.currentProblem.right)}`;
+    } else if (isGroup) {
+      elements.problemText.innerHTML = state.currentProblem.parts.map(renderFraction).join(' <span aria-hidden="true">·</span> ');
+      elements.fractionGroupPrompt.textContent = isGroup && state.currentProblem.mode === 'order'
+        ? 'Select each number from least to greatest:'
+        : `Select the ${state.currentProblem.mode} number:`;
+      elements.fractionGroupButtons.innerHTML = state.currentProblem.parts.map((part, index) =>
+        `<button type="button" class="comparison-btn" data-index="${index}" aria-label="${formatFraction(part)}">${renderFraction(part)}</button>`
+      ).join('');
+      elements.fractionOrderStatus.textContent = '';
+      elements.fractionOrderReset.hidden = state.currentProblem.mode !== 'order';
+      elements.fractionOrderReset.disabled = false;
     } else if (state.currentProblem.displayText) {
       elements.problemText.innerHTML = state.currentProblem.displayText.replace(
         '?',
@@ -1199,15 +1323,18 @@
     elements.cardBadge.textContent = state.currentProblem.badge;
     const boxNum = state.currentProblem.box || 1;
     elements.leitnerBadge.textContent = `Box ${boxNum}`;
-    elements.solutionAnswer.textContent = isComparison
+    elements.solutionAnswer.textContent = isGroup ? state.currentProblem.orderedText : isComparison
       ? state.currentProblem.displayText.replace('?', state.currentProblem.answer)
       : state.currentProblem.answer;
     elements.solutionTip.innerHTML = `<strong>Mental Tip:</strong> ${state.currentProblem.tip}`;
+    if (isFraction) {
+      elements.fractionBars.innerHTML = renderFractionBars(isGroup ? state.currentProblem.parts : [state.currentProblem.left, state.currentProblem.right]);
+    }
 
     elements.answerInput.value = '';
-    if (isComparison && elements.practiceView.style.display !== 'none') {
-      elements.comparisonChoices.querySelector('button').focus({ preventScroll: true });
-    } else if (!isComparison) {
+    if (isFraction && elements.practiceView.style.display !== 'none') {
+      (isGroup ? elements.fractionGroupButtons : elements.comparisonChoices).querySelector('button').focus({ preventScroll: true });
+    } else if (!isFraction) {
       elements.answerInput.focus();
     }
   }
@@ -1220,12 +1347,14 @@
     }
 
     const isComparison = state.currentProblem.type === 'fraction-comparison';
+    const isGroup = state.currentProblem.type === 'fraction-group';
     let userAnswer;
-    if (isComparison) {
-      if (state.answerPending || !['<', '=', '>'].includes(comparisonAnswer)) return;
+    if (isComparison || isGroup) {
+      if (state.answerPending || (isComparison && !['<', '=', '>'].includes(comparisonAnswer))) return;
+      if (isGroup && (typeof comparisonAnswer !== 'string' || !/^\d+(,\d+)*$/.test(comparisonAnswer))) return;
       userAnswer = comparisonAnswer;
       state.answerPending = true;
-      elements.comparisonChoices.querySelectorAll('button').forEach((button) => {
+      (isGroup ? elements.fractionGroupChoices : elements.comparisonChoices).querySelectorAll('button').forEach((button) => {
         button.disabled = true;
       });
       elements.skipBtn.querySelector('span').textContent = 'Next';
@@ -1306,12 +1435,16 @@
         ph.textContent = userAnswer;
         ph.style.color = 'var(--accent-wrong)';
       }
-      elements.cardFeedback.textContent = `Incorrect. Answer is ${state.currentProblem.answer}`;
+      elements.cardFeedback.textContent = isGroup
+        ? `Incorrect. Correct order: ${state.currentProblem.orderedText}. See the fraction bars.`
+        : `Incorrect. Answer is ${state.currentProblem.answer}`;
       elements.cardFeedback.className = 'card-feedback wrong';
+      if (isComparison || isGroup) elements.fractionVisual.open = true;
 
       setTimeout(() => {
         if (state.currentProblem === submittedProblem && elements.practiceView.style.display !== 'none') {
           flipCard(true);
+          if (isComparison || isGroup) elements.skipBtn.focus();
         }
       }, 400);
 
@@ -1391,9 +1524,40 @@
     } else {
       elements.flashcard.classList.remove('flipped');
     }
+    elements.cardFront.setAttribute('aria-hidden', String(state.cardFlipped));
+    elements.cardBack.setAttribute('aria-hidden', String(!state.cardFlipped));
     if (state.currentProblem.type === 'fraction-comparison') {
       elements.comparisonChoices.hidden = state.cardFlipped;
+    } else if (state.currentProblem.type === 'fraction-group') {
+      elements.fractionGroupChoices.hidden = state.cardFlipped;
     }
+  }
+
+  function selectFractionGroupButton(button) {
+    if (!button || state.isPaused || state.answerPending || state.cardFlipped) return;
+    const index = Number(button.dataset.index);
+    if (state.currentProblem.mode !== 'order') {
+      checkAnswer(String(index));
+      return;
+    }
+    if (state.fractionOrder.includes(index)) return;
+    state.fractionOrder.push(index);
+    button.disabled = true;
+    elements.fractionOrderStatus.textContent = `Your order: ${state.fractionOrder.map((i) => formatFraction(state.currentProblem.parts[i])).join(' → ')}`;
+    if (state.fractionOrder.length === state.currentProblem.parts.length) {
+      checkAnswer(state.fractionOrder.join(','));
+    } else {
+      const next = elements.fractionGroupButtons.querySelector('button:not(:disabled)');
+      if (next) next.focus();
+    }
+  }
+
+  function resetFractionOrder() {
+    if (state.isPaused || state.answerPending) return;
+    state.fractionOrder = [];
+    elements.fractionOrderStatus.textContent = '';
+    elements.fractionGroupButtons.querySelectorAll('button').forEach((button) => { button.disabled = false; });
+    elements.fractionGroupButtons.querySelector('button').focus();
   }
 
   // --- Ghost Race & Speedrun (#2 Gamification) ---
@@ -1640,6 +1804,7 @@
   function selectSessionMode(mode) {
     state.mode = mode;
     elements.arithmeticOptions.hidden = mode === 'fractions';
+    elements.fractionOptions.hidden = mode !== 'fractions';
     document.querySelectorAll('.mode-btn').forEach((btn) => {
       const selected = btn.dataset.mode === mode;
       btn.classList.toggle('active', selected);
@@ -1722,6 +1887,10 @@
           if (spot.key.startsWith('frac:')) {
             goToSetupView();
             selectSessionMode('fractions');
+            const review = recreateProblemFromKey(spot.key, 1);
+            state.fractionMode = review && review.type === 'fraction-group'
+              ? (review.mode === 'order' ? 'order' : 'extreme') : 'compare';
+            elements.fractionMode.value = state.fractionMode;
             state.activeLeitnerFilter = null;
             state.reviewFractionKey = spot.key;
             goToPracticeView('fractions');
@@ -1765,7 +1934,8 @@
     function formatProblemKey(key) {
       if (key.startsWith('frac:')) {
         const problem = recreateProblemFromKey(key, 1);
-        if (problem) return problem.displayText;
+        if (problem) return problem.type === 'fraction-group'
+          ? `${problem.badge}: ${problem.parts.map(formatFraction).join(', ')}` : problem.displayText;
       }
       return key.replace(':', ' ');
     }
@@ -2002,6 +2172,14 @@
       button.addEventListener('click', () => checkAnswer(button.dataset.comparison));
     });
 
+    elements.fractionMode.addEventListener('change', () => {
+      state.fractionMode = elements.fractionMode.value;
+    });
+    elements.fractionGroupButtons.addEventListener('click', (event) => {
+      selectFractionGroupButton(event.target.closest('button[data-index]'));
+    });
+    elements.fractionOrderReset.addEventListener('click', resetFractionOrder);
+
     elements.flipBtn.addEventListener('click', () => flipCard());
     elements.flashcard.addEventListener('click', (e) => {
       if (e.target.tagName !== 'BUTTON') flipCard();
@@ -2175,7 +2353,7 @@
         togglePause();
         return;
       }
-      if (e.key === ' ' && document.activeElement !== elements.answerInput && !e.target.closest('button')) {
+      if (e.key === ' ' && document.activeElement !== elements.answerInput && !e.target.closest('button, select, summary, input, textarea, a')) {
         e.preventDefault();
         flipCard();
       } else if (e.key === 'Escape') {

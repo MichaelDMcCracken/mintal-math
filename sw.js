@@ -1,4 +1,4 @@
-const CACHE_NAME = 'mintal-math-v3';
+const CACHE_NAME = 'mintal-math-v4';
 const ASSETS_TO_CACHE = [
   './',
   './index.html',
