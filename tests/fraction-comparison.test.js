@@ -123,8 +123,13 @@ test('comparison mode renders mixed fractions and restores arithmetic controls',
     fractionVisual: {},
     fractionBars: {},
     fractionGroupChoices: {},
+    fractionGroupPrompt: {},
+    fractionGroupButtons: {},
+    fractionOrderStatus: {},
+    fractionOrderReset: { disabled: true },
     confirmSessionBtn: { textContent: '' },
     flashcard: { classList: { remove() {} } },
+    cardFront: { setAttribute() {} }, cardBack: { setAttribute() {} },
     cardFeedback: {},
     actionSection: { classList: { toggle(name, value) { this[name] = value; } } },
     comparisonChoices: { hidden: true, querySelectorAll: () => [{ disabled: true }] },
@@ -158,6 +163,21 @@ test('comparison mode renders mixed fractions and restores arithmetic controls',
   assert.match(elements.problemText.innerHTML, /1 and 1 over 2/);
   assert.match(elements.problemText.innerHTML, /3 over 4/);
   assert.equal(elements.solutionAnswer.textContent, '1 1/2 > 3/4');
+  problem = {
+    type: 'fraction-group', mode: 'order',
+    parts: [{ whole: 0, numerator: 1, denominator: 2 }, { whole: 1, numerator: 0, denominator: 1 }, { whole: 0, numerator: 3, denominator: 2 }],
+    orderedText: '1/2 < 1 < 3/2', badge: 'Order fractions', box: 1, tip: 'Compare.'
+  };
+  context.showNextProblem();
+  assert.equal(elements.fractionGroupChoices.hidden, false);
+  assert.equal(elements.comparisonChoices.hidden, true);
+  assert.equal(elements.fractionOrderReset.disabled, false);
+  assert.equal(elements.fractionOrderReset.hidden, false);
+  assert.match(elements.fractionGroupButtons.innerHTML, /data-index="2"/);
+  problem.mode = 'least';
+  context.showNextProblem();
+  assert.equal(elements.fractionOrderReset.hidden, true);
+  assert.match(elements.fractionGroupPrompt.textContent, /least/);
   context.selectSessionMode('practice');
   assert.equal(elements.arithmeticOptions.hidden, false);
   assert.equal(buttons[0]['aria-selected'], 'true');
@@ -231,4 +251,37 @@ test('group submissions use the shared scoring flow and show visual feedback on 
   assert.equal(attempts[1][1], true);
   callbacks.shift()();
   assert.equal(next, 1);
+});
+
+test('ordering and greatest/least controls submit selections and allow resetting', () => {
+  const buttons = [0, 1, 2].map((index) => ({ dataset: { index: String(index) }, disabled: false, focus() {} }));
+  const answers = [];
+  const state = {
+    isPaused: false, answerPending: false, cardFlipped: false, fractionOrder: [],
+    currentProblem: { mode: 'order', parts: ['1/2', '1/3', '3/4'] }
+  };
+  const elements = {
+    fractionOrderStatus: {},
+    fractionGroupButtons: {
+      querySelector: (selector) => selector.includes(':not') ? buttons.find((button) => !button.disabled) : buttons[0],
+      querySelectorAll: () => buttons
+    }
+  };
+  const context = { state, elements, formatFraction: (part) => part, checkAnswer: (answer) => answers.push(answer) };
+  loadFunctions('  function selectFractionGroupButton(', '  // --- Ghost Race', context);
+  context.selectFractionGroupButton(buttons[1]);
+  assert.equal(buttons[1].disabled, true);
+  assert.match(elements.fractionOrderStatus.textContent, /1\/3/);
+  context.resetFractionOrder();
+  assert.ok(buttons.every((button) => !button.disabled));
+  for (const index of [1, 0, 2]) context.selectFractionGroupButton(buttons[index]);
+  assert.deepEqual(answers, ['1,0,2']);
+  state.currentProblem.mode = 'greatest';
+  context.selectFractionGroupButton(buttons[2]);
+  state.currentProblem.mode = 'least';
+  context.selectFractionGroupButton(buttons[1]);
+  assert.deepEqual(answers, ['1,0,2', '2', '1']);
+  state.isPaused = true;
+  context.selectFractionGroupButton(buttons[0]);
+  assert.equal(answers.length, 3);
 });

@@ -1477,6 +1477,10 @@ input:checked + .slider-round:before {
   gap: 0.5rem;
 }
 
+.fraction-group-choices [hidden] {
+  display: none;
+}
+
 .fraction-group-buttons {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(75px, 1fr));

@@ -421,6 +421,8 @@
 
     // Flashcard Components
     flashcard: document.getElementById('flashcard'),
+    cardFront: document.querySelector('.card-front'),
+    cardBack: document.querySelector('.card-back'),
     cardBadge: document.getElementById('card-badge'),
     leitnerBadge: document.getElementById('leitner-badge'),
     problemText: document.getElementById('problem-text'),
@@ -1260,6 +1262,8 @@
     state.cardFlipped = false;
     state.answerPending = false;
     elements.flashcard.classList.remove('flipped');
+    elements.cardFront.setAttribute('aria-hidden', 'false');
+    elements.cardBack.setAttribute('aria-hidden', 'true');
     elements.cardFeedback.textContent = '';
     elements.cardFeedback.className = 'card-feedback';
 
@@ -1301,6 +1305,7 @@
       ).join('');
       elements.fractionOrderStatus.textContent = '';
       elements.fractionOrderReset.hidden = state.currentProblem.mode !== 'order';
+      elements.fractionOrderReset.disabled = false;
     } else if (state.currentProblem.displayText) {
       elements.problemText.innerHTML = state.currentProblem.displayText.replace(
         '?',
@@ -1430,7 +1435,9 @@
         ph.textContent = userAnswer;
         ph.style.color = 'var(--accent-wrong)';
       }
-      elements.cardFeedback.textContent = isGroup ? 'Incorrect. See the correct order and fraction bars.' : `Incorrect. Answer is ${state.currentProblem.answer}`;
+      elements.cardFeedback.textContent = isGroup
+        ? `Incorrect. Correct order: ${state.currentProblem.orderedText}. See the fraction bars.`
+        : `Incorrect. Answer is ${state.currentProblem.answer}`;
       elements.cardFeedback.className = 'card-feedback wrong';
       if (isComparison || isGroup) elements.fractionVisual.open = true;
 
@@ -1517,11 +1524,40 @@
     } else {
       elements.flashcard.classList.remove('flipped');
     }
+    elements.cardFront.setAttribute('aria-hidden', String(state.cardFlipped));
+    elements.cardBack.setAttribute('aria-hidden', String(!state.cardFlipped));
     if (state.currentProblem.type === 'fraction-comparison') {
       elements.comparisonChoices.hidden = state.cardFlipped;
     } else if (state.currentProblem.type === 'fraction-group') {
       elements.fractionGroupChoices.hidden = state.cardFlipped;
     }
+  }
+
+  function selectFractionGroupButton(button) {
+    if (!button || state.isPaused || state.answerPending || state.cardFlipped) return;
+    const index = Number(button.dataset.index);
+    if (state.currentProblem.mode !== 'order') {
+      checkAnswer(String(index));
+      return;
+    }
+    if (state.fractionOrder.includes(index)) return;
+    state.fractionOrder.push(index);
+    button.disabled = true;
+    elements.fractionOrderStatus.textContent = `Your order: ${state.fractionOrder.map((i) => formatFraction(state.currentProblem.parts[i])).join(' → ')}`;
+    if (state.fractionOrder.length === state.currentProblem.parts.length) {
+      checkAnswer(state.fractionOrder.join(','));
+    } else {
+      const next = elements.fractionGroupButtons.querySelector('button:not(:disabled)');
+      if (next) next.focus();
+    }
+  }
+
+  function resetFractionOrder() {
+    if (state.isPaused || state.answerPending) return;
+    state.fractionOrder = [];
+    elements.fractionOrderStatus.textContent = '';
+    elements.fractionGroupButtons.querySelectorAll('button').forEach((button) => { button.disabled = false; });
+    elements.fractionGroupButtons.querySelector('button').focus();
   }
 
   // --- Ghost Race & Speedrun (#2 Gamification) ---
@@ -2140,31 +2176,9 @@
       state.fractionMode = elements.fractionMode.value;
     });
     elements.fractionGroupButtons.addEventListener('click', (event) => {
-      const button = event.target.closest('button[data-index]');
-      if (!button || state.isPaused || state.answerPending || state.cardFlipped) return;
-      const index = Number(button.dataset.index);
-      if (state.currentProblem.mode !== 'order') {
-        checkAnswer(String(index));
-        return;
-      }
-      if (state.fractionOrder.includes(index)) return;
-      state.fractionOrder.push(index);
-      button.disabled = true;
-      elements.fractionOrderStatus.textContent = `Your order: ${state.fractionOrder.map((i) => formatFraction(state.currentProblem.parts[i])).join(' → ')}`;
-      if (state.fractionOrder.length === state.currentProblem.parts.length) {
-        checkAnswer(state.fractionOrder.join(','));
-      } else {
-        const next = elements.fractionGroupButtons.querySelector('button:not(:disabled)');
-        if (next) next.focus();
-      }
+      selectFractionGroupButton(event.target.closest('button[data-index]'));
     });
-    elements.fractionOrderReset.addEventListener('click', () => {
-      if (state.isPaused || state.answerPending) return;
-      state.fractionOrder = [];
-      elements.fractionOrderStatus.textContent = '';
-      elements.fractionGroupButtons.querySelectorAll('button').forEach((button) => { button.disabled = false; });
-      elements.fractionGroupButtons.querySelector('button').focus();
-    });
+    elements.fractionOrderReset.addEventListener('click', resetFractionOrder);
 
     elements.flipBtn.addEventListener('click', () => flipCard());
     elements.flashcard.addEventListener('click', (e) => {
