@@ -393,6 +393,23 @@ body::after {
   gap: 1rem;
 }
 
+.fraction-options:not([hidden]) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.fraction-options select {
+  max-width: 100%;
+  padding: 0.5rem;
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-md);
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  font: inherit;
+}
+
 .mode-btn {
   background: transparent;
   border: none;
@@ -1412,10 +1429,11 @@ input:checked + .slider-round:before {
 }
 
 .solution-answer {
-  font-size: 3.2rem;
+  font-size: clamp(1.4rem, 5vw, 3.2rem);
   font-weight: 800;
   color: var(--mint-600);
   font-family: var(--font-rounded);
+  text-align: center;
 }
 
 [data-theme="dark"] .solution-answer {
@@ -1452,6 +1470,70 @@ input:checked + .slider-round:before {
 
 .comparison-choices {
   display: none;
+}
+
+.fraction-group-choices:not([hidden]) {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.fraction-group-buttons {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(75px, 1fr));
+  gap: 0.5rem;
+}
+
+.fraction-group-choices p {
+  color: var(--text-secondary);
+  font-weight: 600;
+}
+
+.fraction-group-buttons button:disabled {
+  opacity: 0.45;
+}
+
+.fraction-visual:not([hidden]) {
+  width: 100%;
+  padding: 0.75rem;
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-md);
+  background: var(--bg-surface);
+}
+
+.fraction-visual summary {
+  cursor: pointer;
+  font-weight: 700;
+}
+
+.fraction-visual p {
+  margin: 0.4rem 0;
+  color: var(--text-secondary);
+  font-size: 0.85rem;
+}
+
+.fraction-bar-row {
+  display: grid;
+  grid-template-columns: 4.5rem minmax(0, 1fr);
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0.25rem 0;
+  font-weight: 700;
+}
+
+.fraction-bar-track {
+  display: flex;
+  height: 1.2rem;
+}
+
+.fraction-bar-cell {
+  flex: 1;
+  border: 1px solid var(--text-secondary);
+}
+
+.fraction-bar-cell > span {
+  display: block;
+  height: 100%;
+  background: var(--mint-600);
 }
 
 .comparison-mode .comparison-choices:not([hidden]) {
