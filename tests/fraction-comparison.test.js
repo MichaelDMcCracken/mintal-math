@@ -216,6 +216,30 @@ test('group exercises have distinct values, exact answers and reproducible revie
   ).answer, '=');
 });
 
+test('fraction difficulty limits denominators across comparison and group exercises', () => {
+  const context = { getProblemLeitnerBox: () => 1 };
+  loadFunctions('  function recreateProblemFromKey(', '  // --- Main Problem Generator', context);
+  let seed = 123;
+  const rng = () => {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    return seed / 2 ** 32;
+  };
+
+  for (const difficulty of ['easy', 'medium', 'hard']) {
+    const maxDenominator = difficulty === 'easy' ? 4 : difficulty === 'medium' ? 8 : 12;
+    let observedMaxDenominator = 1;
+    for (let i = 0; i < 100; i++) {
+      const comparison = context.generateFractionComparison(rng, difficulty);
+      const group = context.generateFractionGroup('order', rng, difficulty);
+      for (const part of [comparison.left, comparison.right, ...group.parts]) {
+        assert.ok(part.denominator <= maxDenominator, `${difficulty} generated denominator ${part.denominator}`);
+        observedMaxDenominator = Math.max(observedMaxDenominator, part.denominator);
+      }
+    }
+    if (difficulty === 'hard') assert.equal(observedMaxDenominator, 12);
+  }
+});
+
 test('group submissions use the shared scoring flow and show visual feedback on mistakes', () => {
   const buttons = [{ disabled: false }, { disabled: false }, { disabled: false }];
   const attempts = [], callbacks = [];

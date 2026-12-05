@@ -202,6 +202,7 @@
     mode: 'practice', // 'practice', 'fractions', 'daily', 'speedrun', 'test20'
     selectedOps: ['+', '-', '*', '/'],
     difficulty: 'medium', // 'easy', 'medium', 'hard', 'custom'
+    fractionDifficulty: 'medium',
     customMin: 0,
     customMax: 25,
     adaptiveEnabled: true,
@@ -303,7 +304,8 @@
       sound: true,
       adaptive: true,
       ops: ['+', '-', '*', '/'],
-      difficulty: 'medium'
+      difficulty: 'medium',
+      fractionDifficulty: 'medium'
     };
   }
 
@@ -390,6 +392,7 @@
     arithmeticOptions: document.getElementById('arithmetic-options'),
     fractionOptions: document.getElementById('fraction-options'),
     fractionMode: document.getElementById('fraction-mode'),
+    fractionDifficultyOptions: document.querySelectorAll('input[name="fractionDifficulty"]'),
     fractionVisual: document.getElementById('fraction-visual'),
     fractionBars: document.getElementById('fraction-bars'),
     fractionGroupChoices: document.getElementById('fraction-group-choices'),
@@ -872,8 +875,8 @@
     };
   }
 
-  function generateFractionComparison(rng = Math.random) {
-    const parts = fractionParts();
+  function generateFractionComparison(rng = Math.random, difficulty = 'hard') {
+    const parts = fractionParts(difficulty);
     const target = ['<', '=', '>'][Math.floor(rng() * 3)];
     const variety = Math.floor(rng() * 4);
     const pairs = [];
@@ -895,10 +898,16 @@
     return problem;
   }
 
-  function fractionParts() {
+  function fractionParts(difficulty = 'hard') {
     const parts = [1, 2, 3].map((whole) => ({ whole, numerator: 0, denominator: 1 }));
+    const denominatorsByDifficulty = {
+      easy: [2, 3, 4],
+      medium: [2, 3, 4, 5, 6, 8],
+      hard: [2, 3, 4, 5, 6, 8, 10, 12]
+    };
+    const denominators = denominatorsByDifficulty[difficulty] || denominatorsByDifficulty.hard;
     for (const whole of [0, 1, 2]) {
-      for (const denominator of [2, 3, 4, 5, 6, 8, 10, 12]) {
+      for (const denominator of denominators) {
         if (whole === 0) {
           parts.push({ whole, numerator: denominator, denominator });
           parts.push({ whole, numerator: 2 * denominator, denominator });
@@ -927,8 +936,8 @@
     };
   }
 
-  function generateFractionGroup(mode, rng = Math.random) {
-    const pool = fractionParts();
+  function generateFractionGroup(mode, rng = Math.random, difficulty = 'hard') {
+    const pool = fractionParts(difficulty);
     const parts = [];
     const count = mode === 'order' && rng() < 0.5 ? 4 : 3;
     while (parts.length < count) {
@@ -1048,9 +1057,9 @@
       elements.adaptiveBannerText.textContent = state.fractionMode === 'order'
         ? 'Select the numbers in order from least to greatest.'
         : state.fractionMode === 'extreme' ? 'Select the requested value.' : 'Choose the sign that makes the comparison true.';
-      if (state.fractionMode === 'order') return generateFractionGroup('order');
-      if (state.fractionMode === 'extreme') return generateFractionGroup(Math.random() < 0.5 ? 'least' : 'greatest');
-      return generateFractionComparison();
+      if (state.fractionMode === 'order') return generateFractionGroup('order', Math.random, state.fractionDifficulty);
+      if (state.fractionMode === 'extreme') return generateFractionGroup(Math.random() < 0.5 ? 'least' : 'greatest', Math.random, state.fractionDifficulty);
+      return generateFractionComparison(Math.random, state.fractionDifficulty);
     }
 
     // Standard Generation from Selected Operations
@@ -2175,6 +2184,15 @@
     elements.fractionMode.addEventListener('change', () => {
       state.fractionMode = elements.fractionMode.value;
     });
+    elements.fractionDifficultyOptions.forEach((option) => {
+      option.addEventListener('change', () => {
+        if (!option.checked) return;
+        state.fractionDifficulty = option.value;
+        const settings = loadSettings();
+        settings.fractionDifficulty = state.fractionDifficulty;
+        saveSettings(settings);
+      });
+    });
     elements.fractionGroupButtons.addEventListener('click', (event) => {
       selectFractionGroupButton(event.target.closest('button[data-index]'));
     });
@@ -2370,6 +2388,12 @@
   // --- Initialization ---
   function init() {
     const settings = loadSettings();
+    const fractionDifficulties = ['easy', 'medium', 'hard'];
+    state.fractionDifficulty = fractionDifficulties.includes(settings.fractionDifficulty)
+      ? settings.fractionDifficulty : 'medium';
+    elements.fractionDifficultyOptions.forEach((option) => {
+      option.checked = option.value === state.fractionDifficulty;
+    });
     applyTheme(settings.theme || 'light');
     setupPWA();
     setupEvents();

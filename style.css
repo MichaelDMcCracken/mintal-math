@@ -394,20 +394,132 @@ body::after {
 }
 
 .fraction-options:not([hidden]) {
+  display: grid;
+  grid-template-columns: minmax(0, 18rem) minmax(0, 1fr);
+  align-items: start;
+  gap: 1rem;
+}
+
+.fraction-exercise-picker {
+  min-width: 0;
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.6rem;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0.4rem;
+}
+
+.fraction-exercise-picker label,
+.fraction-difficulty-picker legend {
+  color: var(--text-muted);
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.fraction-difficulty-picker {
+  min-width: 0;
+  padding: 0;
+  border: 0;
+}
+
+.fraction-difficulty-picker legend {
+  margin-bottom: 0.2rem;
+}
+
+.fraction-difficulty-help {
+  margin-bottom: 0.5rem;
+  color: var(--text-secondary);
+  font-size: 0.82rem;
 }
 
 .fraction-options select {
+  width: 100%;
+  min-width: 0;
   max-width: 100%;
-  padding: 0.5rem;
+  min-height: 48px;
+  padding: 0.6rem 0.75rem;
   border: 1px solid var(--border-light);
   border-radius: var(--radius-md);
   background: var(--bg-surface);
   color: var(--text-primary);
   font: inherit;
+  font-size: max(1rem, 1em);
+}
+
+.fraction-difficulty-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  padding: 3px;
+  border-radius: var(--radius-full);
+  background: var(--bg-subtle);
+}
+
+.visually-hidden {
+  position: absolute;
+  clip-path: inset(50%);
+  overflow: hidden;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  border: 0;
+  white-space: nowrap;
+}
+
+.fraction-difficulty-option {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.fraction-difficulty-copy {
+  display: flex;
+  min-width: 0;
+  min-height: 3rem;
+  width: 100%;
+  flex-direction: column;
+  justify-content: center;
+  gap: 0.1rem;
+  padding: 0.4rem 0.75rem;
+  border-radius: var(--radius-full);
+  color: var(--text-secondary);
+  font-size: 0.75rem;
+  line-height: 1.3;
+  text-align: center;
+  transition: var(--transition);
+}
+
+.fraction-difficulty-option:hover .fraction-difficulty-copy {
+  color: var(--mint-700);
+}
+
+.fraction-difficulty-option input:checked + .fraction-difficulty-copy {
+  background: var(--bg-surface);
+  color: var(--mint-700);
+  box-shadow: var(--shadow-sm);
+}
+
+[data-theme="dark"] .fraction-difficulty-option input:checked + .fraction-difficulty-copy {
+  color: var(--mint-300);
+}
+
+.fraction-difficulty-option input:focus-visible + .fraction-difficulty-copy {
+  outline: 2px solid var(--border-focus);
+  outline-offset: 2px;
+}
+
+.fraction-difficulty-copy strong {
+  color: var(--text-primary);
+  font-size: 0.86rem;
+}
+
+.fraction-difficulty-copy span {
+  color: inherit;
 }
 
 .mode-btn {
@@ -520,6 +632,16 @@ input:checked + .slider-round:before {
   .controls-grid {
     grid-template-columns: 1fr;
     gap: 1rem;
+  }
+
+  .fraction-options:not([hidden]) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .fraction-exercise-picker {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
   }
 }
 

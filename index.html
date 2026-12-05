@@ -139,12 +139,41 @@
           </div>
 
           <div id="fraction-options" class="fraction-options" hidden>
-            <label for="fraction-mode">Fraction exercise</label>
-            <select id="fraction-mode">
-              <option value="compare">Compare two numbers</option>
-              <option value="order">Order least to greatest</option>
-              <option value="extreme">Find the greatest or least</option>
-            </select>
+            <div class="fraction-exercise-picker">
+              <label for="fraction-mode">Fraction exercise</label>
+              <select id="fraction-mode">
+                <option value="compare">Compare two numbers</option>
+                <option value="order">Order least to greatest</option>
+                <option value="extreme">Find the greatest or least</option>
+              </select>
+            </div>
+            <fieldset class="fraction-difficulty-picker" aria-describedby="fraction-difficulty-help">
+              <legend>Difficulty</legend>
+              <p id="fraction-difficulty-help" class="fraction-difficulty-help">Choose the largest denominators you want to practice.</p>
+              <div class="fraction-difficulty-options">
+                <label class="fraction-difficulty-option" for="fraction-difficulty-easy">
+                  <input id="fraction-difficulty-easy" class="visually-hidden" type="radio" name="fractionDifficulty" value="easy">
+                  <span class="fraction-difficulty-copy">
+                    <strong>Easy</strong>
+                    <span>Halves to quarters</span>
+                  </span>
+                </label>
+                <label class="fraction-difficulty-option" for="fraction-difficulty-medium">
+                  <input id="fraction-difficulty-medium" class="visually-hidden" type="radio" name="fractionDifficulty" value="medium">
+                  <span class="fraction-difficulty-copy">
+                    <strong>Medium</strong>
+                    <span>Through eighths</span>
+                  </span>
+                </label>
+                <label class="fraction-difficulty-option" for="fraction-difficulty-hard">
+                  <input id="fraction-difficulty-hard" class="visually-hidden" type="radio" name="fractionDifficulty" value="hard">
+                  <span class="fraction-difficulty-copy">
+                    <strong>Hard</strong>
+                    <span>Through twelfths</span>
+                  </span>
+                </label>
+              </div>
+            </fieldset>
           </div>
           <div id="arithmetic-options" class="arithmetic-options">
             <div class="controls-grid">
